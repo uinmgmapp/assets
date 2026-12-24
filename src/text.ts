@@ -1,7 +1,7 @@
 import { lang } from './shared/i18n';
 
 const en = {
-  title: 'Assets', register: 'Register', handovers: 'Handovers', counts: 'Counts', mine: 'My assets', team: 'Teams and fields',
+  title: 'Assets', register: 'Register', handovers: 'Handovers', counts: 'Counts', mine: 'My work', dashboard: 'Dashboard', team: 'Teams and fields',
   noAccess: 'You are not in an asset team yet. Assets handed to you show under My assets.',
   group: 'Group', allSites: 'All sites', allTypes: 'All types', allStatus: 'All statuses', search: 'Search code, name, serial, holder',
   add: 'Add asset', edit: 'Edit', save: 'Save', saved: 'Saved', close: 'Close', cancel: 'Cancel',
@@ -41,7 +41,7 @@ const en = {
 };
 type Dict = typeof en;
 const th: Dict = {
-  title: 'ทรัพย์สิน', register: 'ทะเบียน', handovers: 'การส่งมอบ', counts: 'การตรวจนับ', mine: 'ทรัพย์สินของฉัน', team: 'ทีมและฟิลด์',
+  title: 'ทรัพย์สิน', register: 'ทะเบียน', handovers: 'การส่งมอบ', counts: 'การตรวจนับ', mine: 'งานของฉัน', dashboard: 'แดชบอร์ด', team: 'ทีมและฟิลด์',
   noAccess: 'คุณยังไม่ได้อยู่ในทีมดูแลทรัพย์สิน ทรัพย์สินที่ส่งมอบให้คุณจะแสดงในทรัพย์สินของฉัน',
   group: 'กลุ่ม', allSites: 'ทุกสถานที่', allTypes: 'ทุกประเภท', allStatus: 'ทุกสถานะ', search: 'ค้นหารหัส ชื่อ ซีเรียล ผู้ถือ',
   add: 'เพิ่มทรัพย์สิน', edit: 'แก้ไข', save: 'บันทึก', saved: 'บันทึกแล้ว', close: 'ปิด', cancel: 'ยกเลิก',

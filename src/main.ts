@@ -34,14 +34,15 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['register', 'handovers', 'counts', 'mine', 'settings', 'team'] as const;
+const TABS = ['dashboard', 'register', 'handovers', 'counts', 'mine', 'settings', 'team'] as const;
+const SIDE: readonly string[] = ['dashboard', 'mine']; // opened from the left menu, not the tab bar
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
 let me: Whoami;
 let groups: Group[] = [];
 let gid = localStorage.getItem('assets-group') ?? '';
-let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'register';
+let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'dashboard';
 let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
 let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
@@ -118,6 +119,7 @@ async function loadGroup() {
 function render() {
   const g = grp();
   const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : k === 'settings' ? isManager() || isAdmin() : Boolean(g)));
+  const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
@@ -126,15 +128,52 @@ function render() {
   if (tab === 'team' && isAdmin()) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
   const pending = toMe.length;
   const view = shell({
-    root, active: 'assets', groups: navGroups(me, '../'), title: tx(tab), crumb: tx('title') + (g && tab !== 'mine' && tab !== 'team' ? ' · ' + gname(g) : ''),
+    root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
+    groups: navGroups(me, '../', { dash: { href: undefined, onclick: () => goTab(tabs.includes('dashboard') ? 'dashboard' : 'mine') },
+      work: { href: undefined, onclick: () => goTab('mine'), count: pending || undefined } }),
+    title: tx(tab), crumb: tx('title') + (g && !SIDE.includes(tab) && tab !== 'team' ? ' · ' + gname(g) : ''),
     user: me.employee?.email ?? '', acts, onLang: render, tab,
-    tabs: tabs.map((k) => ({ key: k, label: tx(k) + (k === 'mine' && pending ? ` (${pending})` : ''), onclick: () => { tab = k; history.replaceState(null, '', '#' + k); render(); } })),
+    tabs: tabs.filter((k) => !SIDE.includes(k)).map((k) => ({ key: k, label: tx(k), onclick: () => goTab(k) })),
   });
-  const sw = groups.length > 1 && tab !== 'mine' && tab !== 'team'
+  const sw = groups.length > 1 && !SIDE.includes(tab) && tab !== 'team'
     ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
     : null;
-  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
+  mount(view, sw, tab === 'dashboard' ? dashboardView() : tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
     : tab === 'mine' ? mineView() : tab === 'settings' ? settingsView() : teamView());
+}
+
+// ---------- dashboard: every group you are in ----------
+function dashboardView() {
+  const box = h('div', { class: 'empty' }, '…');
+  fillDashboard(box);
+  return box;
+}
+
+async function fillDashboard(box: HTMLElement) {
+  const ids = groups.map((g) => g.id);
+  const [a, c] = await Promise.all([
+    sb.from('assets').select('id, group_id, status, assigned_to, criticality, holds_pd').in('group_id', ids).limit(20000),
+    sb.from('asset_counts').select('id, group_id, status').in('group_id', ids).eq('status', 'open'),
+  ]);
+  const all = (a.data ?? []) as Pick<Asset, 'id' | 'group_id' | 'status' | 'assigned_to' | 'criticality' | 'holds_pd'>[];
+  const { data: ho } = await sb.from('asset_handovers').select('asset_id').eq('status', 'pending').limit(5000);
+  const waiting = new Set(((ho ?? []) as { asset_id: string }[]).map((x) => x.asset_id));
+  const k = (v: number, l: string, tone = '') => h('div', { class: `kpi ${tone}` }, h('div', { class: 'v' }, v), h('div', { class: 'l' }, l));
+  box.className = '';
+  mount(box,
+    toMe.length ? h('div', { class: 'banner warn row' }, h('span', { class: 'grow' }, `${tx('toYou')} (${toMe.length})`),
+      h('button', { class: 'btn sm', onclick: () => { tab = 'mine'; history.replaceState(null, '', '#mine'); render(); } }, tx('mine'))) : null,
+    groups.length ? groups.map((g) => {
+      const ga = all.filter((x) => x.group_id === g.id), live = ga.filter((x) => x.status !== 'retired');
+      const cnt = ((c.data ?? []) as { group_id: string }[]).filter((x) => x.group_id === g.id).length;
+      const hw = ga.filter((x) => waiting.has(x.id)).length, key = live.filter((x) => x.criticality === 'critical' || x.holds_pd).length;
+      return card(gname(g), h('div', { class: 'kpis' },
+        k(live.length, tx('total')), k(live.filter((x) => x.assigned_to).length, tx('heldOut'), 'grn'),
+        k(live.filter((x) => !x.assigned_to).length, tx('inStock')), k(live.filter((x) => x.status === 'out_of_service').length, tx('out_of_service'), 'amb'),
+        k(hw, tx('pendingN'), hw ? 'amb' : ''), k(cnt, tx('openCounts'), cnt ? 'amb' : ''), k(key, tx('inEgrc'))),
+        { acts: [h('button', { class: 'btn sm', onclick: async () => { gid = g.id; tab = 'register'; history.replaceState(null, '', '#register'); await loadGroup(); render(); } }, tx('register'))] });
+    }) : h('div', { class: 'banner info' }, tx('noAccess')),
+    card(tx('yourAssets'), h('div', { class: 'kpis' }, k(mine.length, tx('yourAssets')), k(toMe.length, tx('toYou'), toMe.length ? 'amb' : ''))));
 }
 
 // ---------- register ----------
