@@ -20,8 +20,6 @@ type Asset = {
   unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
   assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean;
 };
-type RiskGroup = { id: string; group_id: string; code: string; name: string; name_th: string | null; description: string | null; types: string[];
-  owner_id: string | null; owner_name: string | null; unit_id: string | null; unit_name: string | null; active: boolean; asset_count: number };
 type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
   to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null };
 type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
@@ -31,7 +29,7 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const; // risk groups now live in eGRC (Asset groups)
+const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const;
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
@@ -40,7 +38,7 @@ let groups: Group[] = [];
 let gid = localStorage.getItem('assets-group') ?? '';
 let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'register';
 let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
-let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [], risks: RiskGroup[] = [];
+let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
 
 const grp = () => groups.find((g) => g.id === gid);
@@ -94,13 +92,11 @@ async function loadAll() {
 
 async function loadGroup() {
   localStorage.setItem('assets-group', gid);
-  const [a, c, mb, rk] = await Promise.all([
+  const [a, c, mb] = await Promise.all([
     sb.from('assets').select('*').eq('group_id', gid).order('code').limit(10000),
     sb.from('asset_counts').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(100),
     sb.from('asset_group_members').select('*').eq('group_id', gid).order('full_name'),
-    sb.from('risk_groups').select('*').eq('group_id', gid).order('code'),
   ]);
-  risks = (rk.data ?? []) as RiskGroup[];
   assets = (a.data ?? []) as Asset[];
   counts = (c.data ?? []) as Count[];
   members = (mb.data ?? []) as Member[];
@@ -316,39 +312,6 @@ function declineHandover(x: Handover) {
       await rpc('handover_respond', { p_id: x.id, p_accept: false, p_note: note.value.trim() });
       close(); await refresh();
     });
-}
-
-// ---------- risk groups ----------
-function riskView() {
-  return [
-    h('div', { class: 'banner info' }, tx('riskHelp')),
-    card(`${tx('risk')} (${risks.length})`, risks.length ? h('ul', { class: 'list' }, risks.map((r) => h('li', { class: isManager() ? 'r' : '', onclick: isManager() ? () => editRisk(r) : undefined },
-      h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, r.code), ' ', lang === 'th' && r.name_th ? r.name_th : r.name),
-        h('div', { class: 'xs mut' }, [r.types.join(', '), r.owner_name, r.unit_name].filter(Boolean).join(' · '))),
-      h('span', { class: 'mono sm' }, `${r.asset_count} ${tx('inUse')}`),
-      h('span', { class: `pill ${r.active ? 'grn' : ''}` }, r.active ? tx('active') : tx('retired'))))) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
-  ];
-}
-
-function editRisk(r?: RiskGroup) {
-  const g = grp()!;
-  const code = h('input', { value: r?.code ?? g.code + '-', required: true, pattern: '[A-Za-z0-9-]{2,20}', autocapitalize: 'characters' });
-  const name = h('input', { value: r?.name ?? '', required: true }), name_th = h('input', { value: r?.name_th ?? '' });
-  const desc = h('textarea', { rows: 2 }, r?.description ?? '');
-  const owner = h('select', null, opt('', tx('none'), !r?.owner_id), people.map((p) => opt(p.id, p.full_name, p.id === r?.owner_id)));
-  const unit = h('select', null, opt('', tx('none'), !r?.unit_id), units.map((u) => opt(u.id, u.name, u.id === r?.unit_id)));
-  const active = h('select', null, opt('true', tx('active'), r?.active !== false), opt('false', tx('retired'), r?.active === false));
-  const boxes = g.types.map((ty) => { const cb = h('input', { type: 'checkbox', value: ty, checked: r?.types.includes(ty) }); return h('label', { class: 'row' }, cb, ty); });
-  const { close } = sheet(r ? `${r.code} · ${r.name}` : tx('newRisk'), [
-    h('div', { class: 'fg' }, field(tx('riskCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th),
-      field(tx('owner'), owner), field(tx('unit'), unit), field(tx('description'), desc, { full: true })),
-    h('div', { class: 'dsec' }, tx('riskTypes')), h('div', null, boxes),
-  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
-    const types = boxes.map((b) => b.querySelector('input') as HTMLInputElement).filter((i) => i.checked).map((i) => i.value);
-    await rpc('risk_group_save', { p: { id: r?.id ?? '', group_id: g.id, code: code.value, name: name.value, name_th: name_th.value,
-      description: desc.value, owner_id: owner.value, unit_id: unit.value, active: active.value === 'true', types } });
-    close(); toast(tx('saved')); await refresh();
-  });
 }
 
 // ---------- counts ----------
