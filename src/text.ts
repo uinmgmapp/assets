@@ -23,6 +23,10 @@ const en = {
   options: 'Choices (comma separated)', addField: 'Add field', newGroup: 'New group', groupCode: 'Group code', kText: 'Text', kNumber: 'Number',
   kDate: 'Date', kChoice: 'Choice', kPerson: 'Person', managerHelp: 'Managers add and change assets, hand them over and run counts. Staff can see the group and help with counts.',
   readOnly: 'You can see this group. Its managers add and change assets.', total: 'Assets', heldOut: 'Handed to people',
+  critical: 'Critical', holdsPd: 'Holds personal data', yes: 'Yes', no: 'No', inEgrc: 'In eGRC',
+  egrcSent: 'eGRC receives this asset because it is critical or holds personal data.',
+  risk: 'Risk groups', riskHelp: 'Risk groups bundle asset types for risk assessment. eGRC receives each active group with its counts, plus the assets marked critical or holding personal data.',
+  newRisk: 'New risk group', riskCode: 'Code (e.g. IT-EUD)', riskTypes: 'Asset types in this group', owner: 'Group owner', inUse: 'In use', description: 'Description',
   pendingN: 'Handovers waiting', openCounts: 'Open counts', warrantySoon: 'Warranty ends within 90 days', mfa: 'Closing a count needs two-step sign-in.',
 };
 type Dict = typeof en;
@@ -49,6 +53,10 @@ const th: Dict = {
   options: 'ตัวเลือก (คั่นด้วยจุลภาค)', addField: 'เพิ่มฟิลด์', newGroup: 'กลุ่มใหม่', groupCode: 'รหัสกลุ่ม', kText: 'ข้อความ', kNumber: 'ตัวเลข',
   kDate: 'วันที่', kChoice: 'ตัวเลือก', kPerson: 'บุคคล', managerHelp: 'ผู้จัดการเพิ่มและแก้ไขทรัพย์สิน ส่งมอบ และตรวจนับ เจ้าหน้าที่ดูกลุ่มและช่วยตรวจนับได้',
   readOnly: 'คุณดูกลุ่มนี้ได้ ผู้จัดการของกลุ่มเป็นผู้เพิ่มและแก้ไขทรัพย์สิน', total: 'ทรัพย์สิน', heldOut: 'ส่งมอบให้พนักงาน',
+  critical: 'สำคัญยิ่ง', holdsPd: 'เก็บข้อมูลส่วนบุคคล', yes: 'ใช่', no: 'ไม่ใช่', inEgrc: 'อยู่ใน eGRC',
+  egrcSent: 'eGRC ได้รับทรัพย์สินนี้เพราะสำคัญยิ่งหรือเก็บข้อมูลส่วนบุคคล',
+  risk: 'กลุ่มความเสี่ยง', riskHelp: 'กลุ่มความเสี่ยงรวมประเภททรัพย์สินเพื่อการประเมินความเสี่ยง eGRC ได้รับทุกกลุ่มที่ใช้งานพร้อมจำนวน และทรัพย์สินที่ระบุว่าสำคัญยิ่งหรือเก็บข้อมูลส่วนบุคคล',
+  newRisk: 'กลุ่มความเสี่ยงใหม่', riskCode: 'รหัส (เช่น IT-EUD)', riskTypes: 'ประเภททรัพย์สินในกลุ่มนี้', owner: 'เจ้าของกลุ่ม', inUse: 'ใช้งาน', description: 'คำอธิบาย',
   pendingN: 'การส่งมอบที่รอรับ', openCounts: 'การตรวจนับที่เปิดอยู่', warrantySoon: 'ประกันหมดภายใน 90 วัน', mfa: 'การปิดการตรวจนับต้องยืนยันตัวตนสองขั้นตอน',
 };
 export type TKey = keyof Dict;

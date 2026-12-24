@@ -18,8 +18,10 @@ type Asset = {
   make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string;
   notes: string | null; updated_at: string; group_id: string; group_code: string; group_name: string; asset_type: string | null;
   unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
-  assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>;
+  assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean;
 };
+type RiskGroup = { id: string; group_id: string; code: string; name: string; name_th: string | null; description: string | null; types: string[];
+  owner_id: string | null; owner_name: string | null; unit_id: string | null; unit_name: string | null; active: boolean; asset_count: number };
 type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
   to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null };
 type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
@@ -29,7 +31,7 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const;
+const TABS = ['register', 'handovers', 'counts', 'risk', 'mine', 'team'] as const;
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
@@ -38,7 +40,7 @@ let groups: Group[] = [];
 let gid = localStorage.getItem('assets-group') ?? '';
 let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'register';
 let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
-let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
+let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [], risks: RiskGroup[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
 
 const grp = () => groups.find((g) => g.id === gid);
@@ -50,6 +52,7 @@ const flabel = (f: GField) => (lang === 'th' && f.label_th ? f.label_th : f.labe
 const opt = (v: string, label: string, sel = false) => h('option', { value: v, selected: sel || undefined }, label);
 const qrUrl = (code: string) => `${location.origin}/field/#asset=${encodeURIComponent(code)}`;
 const codeFrom = (raw: string) => { const m = raw.match(/[#&?]asset=([^&]+)/); return decodeURIComponent(m ? m[1] : raw).trim().toUpperCase(); };
+const toEgrc = (a: Asset) => a.criticality === 'critical' || a.holds_pd;
 const statusPill = (s: string) => h('span', { class: `pill ${s === 'active' ? 'grn' : s === 'retired' ? '' : 'amb'}` }, tx(s as TKey) ?? s);
 const hoPill = (s: string) => h('span', { class: `pill ${s === 'pending' ? 'amb' : s === 'accepted' ? 'grn' : ''}` }, tx((s === 'pending' ? 'waiting' : s) as TKey));
 
@@ -91,11 +94,13 @@ async function loadAll() {
 
 async function loadGroup() {
   localStorage.setItem('assets-group', gid);
-  const [a, c, mb] = await Promise.all([
+  const [a, c, mb, rk] = await Promise.all([
     sb.from('assets').select('*').eq('group_id', gid).order('code').limit(10000),
     sb.from('asset_counts').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(100),
     sb.from('asset_group_members').select('*').eq('group_id', gid).order('full_name'),
+    sb.from('risk_groups').select('*').eq('group_id', gid).order('code'),
   ]);
+  risks = (rk.data ?? []) as RiskGroup[];
   assets = (a.data ?? []) as Asset[];
   counts = (c.data ?? []) as Count[];
   members = (mb.data ?? []) as Member[];
@@ -112,6 +117,7 @@ function render() {
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
+  if (tab === 'risk' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editRisk() }, '+ ' + tx('newRisk')));
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
   if (tab === 'team' && isAdmin()) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
   const pending = toMe.length;
@@ -123,7 +129,7 @@ function render() {
   const sw = groups.length > 1 && tab !== 'mine' && tab !== 'team'
     ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
     : null;
-  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
+  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView() : tab === 'risk' ? riskView()
     : tab === 'mine' ? mineView() : teamView());
 }
 
@@ -162,7 +168,7 @@ function registerView() {
         h('td', null, h('div', null, aname(a)), h('div', { class: 'mut xs' }, [a.asset_type, a.make, a.model, a.serial_no].filter(Boolean).join(' · '))),
         h('td', { class: 'sm' }, [a.site_name, a.location].filter(Boolean).join(' · ')),
         h('td', { class: 'sm' }, a.assigned_name ?? h('span', { class: 'mut' }, tx('inStock'))),
-        h('td', null, statusPill(a.status))))))) : h('div', { class: 'empty' }, tx('nothing')), {
+        h('td', null, statusPill(a.status), toEgrc(a) ? [' ', h('span', { class: 'pill blu' }, tx('inEgrc'))] : null)))))) : h('div', { class: 'empty' }, tx('nothing')), {
       flush: true, acts: list.length ? [h('button', { class: 'btn sm', onclick: () => printLabels(list) }, `${tx('printAll')} (${list.length})`)] : [],
     }),
   ];
@@ -192,11 +198,12 @@ function showAsset(a: Asset) {
   const { close } = sheet(`${a.code} · ${aname(a)}`, [
     h('div', { class: 'row' }, statusPill(a.status), h('span', { class: 'pill' }, a.group_name), a.asset_type ? h('span', { class: 'pill' }, a.asset_type) : null),
     pend ? h('div', { class: 'banner warn' }, `${tx('waiting')}: ${tx('handTo')} ${pend.to_name}`) : null,
+    toEgrc(a) ? h('div', { class: 'banner info' }, tx('egrcSent')) : null,
     h('div', { class: 'fg' },
       row(tx('holder'), a.assigned_name ?? tx('inStock')), row(tx('responsible'), a.responsible_name),
       row(tx('site'), a.site_name), row(tx('location'), a.location), row(tx('unit'), a.unit_name),
       row(tx('make'), a.make), row(tx('model'), a.model), row(tx('serial'), a.serial_no),
-      row(tx('installed'), a.installed_on ? fmtDate(a.installed_on, lang) : null), row(tx('criticality'), tx(a.criticality as TKey)),
+      row(tx('installed'), a.installed_on ? fmtDate(a.installed_on, lang) : null), row(tx('criticality'), tx(a.criticality as TKey)), row(tx('holdsPd'), a.holds_pd ? tx('yes') : tx('no')),
       (g?.fields ?? []).map((f) => { const v = a.details?.[f.key]; return row(flabel(f), f.kind === 'date' && v ? fmtDate(String(v), lang)
         : f.kind === 'person' && v ? people.find((p) => p.id === v)?.full_name ?? '' : v); }),
       row(tx('notes'), a.notes)),
@@ -234,7 +241,8 @@ function editAsset(a?: Asset) {
     responsible_id: h('select', null, pOpts(a?.responsible_id)),
     make: h('input', { value: a?.make ?? '' }), model: h('input', { value: a?.model ?? '' }), serial_no: h('input', { value: a?.serial_no ?? '' }),
     installed_on: h('input', { type: 'date', value: a?.installed_on ?? '' }),
-    criticality: h('select', null, ['low', 'medium', 'high'].map((c) => opt(c, tx(c as TKey), c === (a?.criticality ?? 'medium')))),
+    criticality: h('select', null, ['low', 'medium', 'high', 'critical'].map((c) => opt(c, tx(c as TKey), c === (a?.criticality ?? 'medium')))),
+    holds_pd: h('select', null, opt('false', tx('no'), !a?.holds_pd), opt('true', tx('yes'), Boolean(a?.holds_pd))),
     status: h('select', null, ['active', 'out_of_service', 'retired'].map((c) => opt(c, tx(c as TKey), c === (a?.status ?? 'active')))),
     notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
   };
@@ -243,13 +251,14 @@ function editAsset(a?: Asset) {
     h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
       field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
       field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('installed'), f.installed_on),
-      field(tx('criticality'), f.criticality), field(tx('status'), f.status)),
+      field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd), field(tx('status'), f.status)),
     extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
     extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
     h('div', { class: 'fg' }, field(tx('notes'), f.notes, { full: true })),
   ] as Node[], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
     const p: Record<string, unknown> = { id: a?.id ?? '', group_id: g.id };
     for (const [k, el] of Object.entries(f)) p[k] = el.value.trim();
+    p.holds_pd = f.holds_pd.value === 'true';
     const details: Record<string, unknown> = {};
     for (const [gf, el] of extra) if (el.value !== '') details[gf.key] = gf.kind === 'number' ? Number(el.value) : el.value.trim();
     p.details = details;
@@ -307,6 +316,39 @@ function declineHandover(x: Handover) {
       await rpc('handover_respond', { p_id: x.id, p_accept: false, p_note: note.value.trim() });
       close(); await refresh();
     });
+}
+
+// ---------- risk groups ----------
+function riskView() {
+  return [
+    h('div', { class: 'banner info' }, tx('riskHelp')),
+    card(`${tx('risk')} (${risks.length})`, risks.length ? h('ul', { class: 'list' }, risks.map((r) => h('li', { class: isManager() ? 'r' : '', onclick: isManager() ? () => editRisk(r) : undefined },
+      h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, r.code), ' ', lang === 'th' && r.name_th ? r.name_th : r.name),
+        h('div', { class: 'xs mut' }, [r.types.join(', '), r.owner_name, r.unit_name].filter(Boolean).join(' · '))),
+      h('span', { class: 'mono sm' }, `${r.asset_count} ${tx('inUse')}`),
+      h('span', { class: `pill ${r.active ? 'grn' : ''}` }, r.active ? tx('active') : tx('retired'))))) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
+  ];
+}
+
+function editRisk(r?: RiskGroup) {
+  const g = grp()!;
+  const code = h('input', { value: r?.code ?? g.code + '-', required: true, pattern: '[A-Za-z0-9-]{2,20}', autocapitalize: 'characters' });
+  const name = h('input', { value: r?.name ?? '', required: true }), name_th = h('input', { value: r?.name_th ?? '' });
+  const desc = h('textarea', { rows: 2 }, r?.description ?? '');
+  const owner = h('select', null, opt('', tx('none'), !r?.owner_id), people.map((p) => opt(p.id, p.full_name, p.id === r?.owner_id)));
+  const unit = h('select', null, opt('', tx('none'), !r?.unit_id), units.map((u) => opt(u.id, u.name, u.id === r?.unit_id)));
+  const active = h('select', null, opt('true', tx('active'), r?.active !== false), opt('false', tx('retired'), r?.active === false));
+  const boxes = g.types.map((ty) => { const cb = h('input', { type: 'checkbox', value: ty, checked: r?.types.includes(ty) }); return h('label', { class: 'row' }, cb, ty); });
+  const { close } = sheet(r ? `${r.code} · ${r.name}` : tx('newRisk'), [
+    h('div', { class: 'fg' }, field(tx('riskCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th),
+      field(tx('owner'), owner), field(tx('unit'), unit), field(tx('description'), desc, { full: true })),
+    h('div', { class: 'dsec' }, tx('riskTypes')), h('div', null, boxes),
+  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+    const types = boxes.map((b) => b.querySelector('input') as HTMLInputElement).filter((i) => i.checked).map((i) => i.value);
+    await rpc('risk_group_save', { p: { id: r?.id ?? '', group_id: g.id, code: code.value, name: name.value, name_th: name_th.value,
+      description: desc.value, owner_id: owner.value, unit_id: unit.value, active: active.value === 'true', types } });
+    close(); toast(tx('saved')); await refresh();
+  });
 }
 
 // ---------- counts ----------
