@@ -9,6 +9,7 @@ import { t, lang } from './shared/i18n';
 import { shell, card, field, sheet } from './shared/shell';
 import { navGroups } from './shared/nav';
 import { tx, type TKey } from './text';
+import { scanQr } from './shared/qrscan';
 
 // ---------- types ----------
 type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
@@ -466,23 +467,10 @@ function closeCount(c: Count) {
 
 /** Reads a QR code with the camera, where the browser can. */
 async function scan(onCode: (code: string) => void) {
-  type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
-  const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
-  if (!BD) { toast(tx('scanUnsupported'), 'err'); return; }
-  let stream: MediaStream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { toast(errText(e), 'err'); return; }
-  const video = h('video', { playsinline: true, muted: true, class: 'scanv' });
-  video.srcObject = stream; video.muted = true;
-  const dlg = h('dialog', { class: 'sheet' }, h('div', { class: 'bd' }, video), h('div', { class: 'ft' }, h('button', { class: 'btn', onclick: () => stop() }, tx('close'))));
-  let done = false;
-  const stop = () => { done = true; stream.getTracks().forEach((tr) => tr.stop()); dlg.close(); dlg.remove(); };
-  document.body.appendChild(dlg); dlg.showModal();
-  await video.play();
-  const det = new BD({ formats: ['qr_code'] });
-  while (!done) {
-    try { const f = await det.detect(video); if (f.length) { stop(); onCode(codeFrom(f[0].rawValue)); return; } } catch { /* frame not ready */ }
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  let raw: string | null;
+  try { raw = await scanQr(tx('close')); }
+  catch (e) { const n = (e as { name?: string })?.name ?? ''; toast(n === 'NotAllowedError' ? t('cameraBlocked') : tx('scanUnsupported'), 'err'); return; }
+  if (raw) onCode(codeFrom(raw));
 }
 
 // ---------- teams and fields (admin) ----------
