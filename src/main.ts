@@ -1,0 +1,475 @@
+import './shared/fonts';
+import './shared/styles.css';
+import './app.css';
+import QRCode from 'qrcode';
+import { sb, whoami, errText, type Whoami } from './shared/supabase';
+import { requireSession, ensureMfa, signOut, notice } from './shared/auth';
+import { h, mount, toast, fmtDate, fmtDateTime } from './shared/ui';
+import { t, lang } from './shared/i18n';
+import { shell, card, field, sheet } from './shared/shell';
+import { navGroups } from './shared/nav';
+import { tx, type TKey } from './text';
+
+// ---------- types ----------
+type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
+type Group = { id: string; code: string; name: string; name_th: string | null; fields: GField[]; types: string[]; active: boolean; my_role: 'manager' | 'staff' | null };
+type Asset = {
+  id: string; code: string; name: string; name_th: string | null; site_id: string | null; site_name: string | null; location: string | null;
+  make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string;
+  notes: string | null; updated_at: string; group_id: string; group_code: string; group_name: string; asset_type: string | null;
+  unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
+  assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>;
+};
+type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
+  to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null };
+type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
+  status: string; expected: number; found: number; checked: number; started_by_name: string; started_at: string; closed_at: string | null };
+type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string };
+type Person = { id: string; full_name: string; email: string; unit_name: string | null };
+type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
+type Ref = { id: string; code: string; name: string };
+
+const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const;
+type Tab = typeof TABS[number];
+
+const root = document.getElementById('app')!;
+let me: Whoami;
+let groups: Group[] = [];
+let gid = localStorage.getItem('assets-group') ?? '';
+let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'register';
+let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
+let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
+let filt = { q: '', site: '', type: '', status: 'live' };
+
+const grp = () => groups.find((g) => g.id === gid);
+const isManager = () => grp()?.my_role === 'manager';
+const isAdmin = () => Boolean(me.access.admin);
+const gname = (g: Group) => (lang === 'th' && g.name_th ? g.name_th : g.name);
+const aname = (a: { name: string; name_th?: string | null }) => (lang === 'th' && a.name_th ? a.name_th : a.name);
+const flabel = (f: GField) => (lang === 'th' && f.label_th ? f.label_th : f.label);
+const opt = (v: string, label: string, sel = false) => h('option', { value: v, selected: sel || undefined }, label);
+const qrUrl = (code: string) => `${location.origin}/field/#asset=${encodeURIComponent(code)}`;
+const codeFrom = (raw: string) => { const m = raw.match(/[#&?]asset=([^&]+)/); return decodeURIComponent(m ? m[1] : raw).trim().toUpperCase(); };
+const statusPill = (s: string) => h('span', { class: `pill ${s === 'active' ? 'grn' : s === 'retired' ? '' : 'amb'}` }, tx(s as TKey) ?? s);
+const hoPill = (s: string) => h('span', { class: `pill ${s === 'pending' ? 'amb' : s === 'accepted' ? 'grn' : ''}` }, tx((s === 'pending' ? 'waiting' : s) as TKey));
+
+async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) { toast(errText(error), 'err'); throw error; }
+  return data as T;
+}
+
+// ---------- loading ----------
+async function start() {
+  await requireSession(root);
+  try { me = await whoami(); } catch (e) { notice(root, tx('title'), errText(e)); return; }
+  if (!me.employee) { notice(root, tx('title'), t('notLinked'), h('button', { class: 'go', onclick: signOut }, t('signOut'))); return; }
+  await loadAll();
+  if (!groups.some((g) => g.my_role)) tab = 'mine';
+  render();
+}
+
+async function loadAll() {
+  const myId = me.employee!.id;
+  const [g, s, u, m, tm] = await Promise.all([
+    sb.from('asset_groups').select('*').order('code'),
+    sb.from('sites').select('id, code, name').order('code'),
+    sb.from('units').select('id, code, name').order('name'),
+    sb.from('assets').select('*').eq('assigned_to', myId).order('code'),
+    sb.from('asset_handovers').select('*').eq('to_id', myId).eq('status', 'pending').order('created_at', { ascending: false }),
+  ]);
+  groups = ((g.data ?? []) as Group[]).filter((x) => x.my_role);
+  sites = (s.data ?? []) as Ref[]; units = (u.data ?? []) as Ref[];
+  mine = (m.data ?? []) as Asset[]; toMe = (tm.data ?? []) as Handover[];
+  if (!grp()) gid = groups[0]?.id ?? '';
+  if (gid) await loadGroup();
+  if (groups.some((x) => x.my_role) && !people.length) {
+    const { data } = await sb.rpc('asset_people');
+    people = (data ?? []) as Person[];
+  }
+}
+
+async function loadGroup() {
+  localStorage.setItem('assets-group', gid);
+  const [a, c, mb] = await Promise.all([
+    sb.from('assets').select('*').eq('group_id', gid).order('code').limit(10000),
+    sb.from('asset_counts').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(100),
+    sb.from('asset_group_members').select('*').eq('group_id', gid).order('full_name'),
+  ]);
+  assets = (a.data ?? []) as Asset[];
+  counts = (c.data ?? []) as Count[];
+  members = (mb.data ?? []) as Member[];
+  // handovers for this group's assets (the view has no group column, so keep the ones for assets in this group)
+  const ids = new Set(assets.map((x) => x.id));
+  const { data } = await sb.from('asset_handovers').select('*').order('created_at', { ascending: false }).limit(500);
+  handovers = ((data ?? []) as Handover[]).filter((x) => ids.has(x.asset_id));
+}
+
+// ---------- layout ----------
+function render() {
+  const g = grp();
+  const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : Boolean(g)));
+  if (!tabs.includes(tab)) tab = tabs[0];
+  const acts: Node[] = [];
+  if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
+  if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
+  if (tab === 'team' && isAdmin()) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
+  const pending = toMe.length;
+  const view = shell({
+    root, active: 'assets', groups: navGroups(me, '../'), title: tx(tab), crumb: tx('title') + (g && tab !== 'mine' && tab !== 'team' ? ' · ' + gname(g) : ''),
+    user: me.employee?.email ?? '', acts, onLang: render, tab,
+    tabs: tabs.map((k) => ({ key: k, label: tx(k) + (k === 'mine' && pending ? ` (${pending})` : ''), onclick: () => { tab = k; history.replaceState(null, '', '#' + k); render(); } })),
+  });
+  const sw = groups.length > 1 && tab !== 'mine' && tab !== 'team'
+    ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
+    : null;
+  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
+    : tab === 'mine' ? mineView() : teamView());
+}
+
+// ---------- register ----------
+function registerView() {
+  const g = grp()!;
+  const q = filt.q.toLowerCase();
+  const list = assets.filter((a) =>
+    (!q || [a.code, a.name, a.name_th, a.serial_no, a.assigned_name, a.model].some((v) => v && v.toLowerCase().includes(q)))
+    && (!filt.site || a.site_id === filt.site) && (!filt.type || a.asset_type === filt.type)
+    && (filt.status === '' || (filt.status === 'live' ? a.status !== 'retired' : a.status === filt.status)));
+  const soon = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10), today = new Date().toISOString().slice(0, 10);
+  const warranty = assets.filter((a) => { const w = a.details?.warranty_end as string | undefined; return a.status !== 'retired' && w && w >= today && w <= soon; }).length;
+  const kpi = (v: number, l: string, cls = '') => h('div', { class: 'kpi ' + cls }, h('div', { class: 'v' }, v), h('div', { class: 'l' }, l));
+  const search = h('input', { type: 'search', placeholder: tx('search'), value: filt.q });
+  search.addEventListener('input', () => { filt.q = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector<HTMLInputElement>('.filters input'); s2?.focus(); s2?.setSelectionRange(pos, pos); });
+  const sel = (key: 'site' | 'type' | 'status', first: string, items: [string, string][]) => {
+    const s = h('select', { onchange: () => { filt[key] = s.value; render(); } }, opt('', first, filt[key] === ''), items.map(([v, l]) => opt(v, l, filt[key] === v)));
+    return s;
+  };
+  return [
+    isManager() ? null : h('div', { class: 'banner info' }, tx('readOnly')),
+    h('div', { class: 'kpis' },
+      kpi(assets.filter((a) => a.status !== 'retired').length, tx('total')),
+      kpi(assets.filter((a) => a.assigned_to && a.status !== 'retired').length, tx('heldOut')),
+      kpi(handovers.filter((x) => x.status === 'pending').length, tx('pendingN'), handovers.some((x) => x.status === 'pending') ? 'amb' : ''),
+      warranty ? kpi(warranty, tx('warrantySoon'), 'amb') : null),
+    h('div', { class: 'filters' }, search,
+      sel('site', tx('allSites'), sites.filter((s) => assets.some((a) => a.site_id === s.id)).map((s) => [s.id, `${s.code} · ${s.name}`])),
+      sel('type', tx('allTypes'), [...new Set(assets.map((a) => a.asset_type).filter(Boolean) as string[])].sort().map((x) => [x, x])),
+      sel('status', tx('allStatus'), [['live', `${tx('active')} + ${tx('out_of_service')}`], ['active', tx('active')], ['out_of_service', tx('out_of_service')], ['retired', tx('retired')]])),
+    card(`${gname(g)} (${list.length})`, list.length ? h('div', { class: 'tw' }, h('table', { class: 't' },
+      h('thead', null, h('tr', null, [tx('code'), tx('name'), tx('site'), tx('holder'), tx('status')].map((x) => h('th', null, x)))),
+      h('tbody', null, list.map((a) => h('tr', { class: 'r', onclick: () => showAsset(a) },
+        h('td', null, h('span', { class: 'ref' }, a.code)),
+        h('td', null, h('div', null, aname(a)), h('div', { class: 'mut xs' }, [a.asset_type, a.make, a.model, a.serial_no].filter(Boolean).join(' · '))),
+        h('td', { class: 'sm' }, [a.site_name, a.location].filter(Boolean).join(' · ')),
+        h('td', { class: 'sm' }, a.assigned_name ?? h('span', { class: 'mut' }, tx('inStock'))),
+        h('td', null, statusPill(a.status))))))) : h('div', { class: 'empty' }, tx('nothing')), {
+      flush: true, acts: list.length ? [h('button', { class: 'btn sm', onclick: () => printLabels(list) }, `${tx('printAll')} (${list.length})`)] : [],
+    }),
+  ];
+}
+
+async function qrLabel(a: Asset) {
+  const src = await QRCode.toDataURL(qrUrl(a.code), { margin: 1, width: 240 });
+  return h('div', { class: 'qrlabel' }, h('img', { src, alt: a.code }), h('div', { class: 'b' }, a.code), h('div', { class: 'xs' }, a.name));
+}
+
+async function printLabels(list: Asset[]) {
+  const box = h('div', { class: 'labels print-only' }, await Promise.all(list.map(qrLabel)));
+  document.body.appendChild(box);
+  document.body.classList.add('printing-labels');
+  window.addEventListener('afterprint', () => { box.remove(); document.body.classList.remove('printing-labels'); }, { once: true });
+  window.print();
+}
+
+function showAsset(a: Asset) {
+  const g = groups.find((x) => x.id === a.group_id);
+  const row = (l: string, v: unknown) => (v === null || v === undefined || v === '' ? null : h('div', { class: 'fl' }, h('label', null, l), h('div', null, String(v))));
+  const hist = handovers.filter((x) => x.asset_id === a.id);
+  const pend = hist.find((x) => x.status === 'pending');
+  const qr = h('div');
+  qrLabel(a).then((el) => qr.replaceChildren(el));
+  const mgr = g?.my_role === 'manager';
+  const { close } = sheet(`${a.code} · ${aname(a)}`, [
+    h('div', { class: 'row' }, statusPill(a.status), h('span', { class: 'pill' }, a.group_name), a.asset_type ? h('span', { class: 'pill' }, a.asset_type) : null),
+    pend ? h('div', { class: 'banner warn' }, `${tx('waiting')}: ${tx('handTo')} ${pend.to_name}`) : null,
+    h('div', { class: 'fg' },
+      row(tx('holder'), a.assigned_name ?? tx('inStock')), row(tx('responsible'), a.responsible_name),
+      row(tx('site'), a.site_name), row(tx('location'), a.location), row(tx('unit'), a.unit_name),
+      row(tx('make'), a.make), row(tx('model'), a.model), row(tx('serial'), a.serial_no),
+      row(tx('installed'), a.installed_on ? fmtDate(a.installed_on, lang) : null), row(tx('criticality'), tx(a.criticality as TKey)),
+      (g?.fields ?? []).map((f) => { const v = a.details?.[f.key]; return row(flabel(f), f.kind === 'date' && v ? fmtDate(String(v), lang)
+        : f.kind === 'person' && v ? people.find((p) => p.id === v)?.full_name ?? '' : v); }),
+      row(tx('notes'), a.notes)),
+    h('div', { class: 'dsec' }, tx('history')),
+    hist.length ? h('ul', { class: 'list' }, hist.map((x) => h('li', null, h('div', { class: 'grow' },
+      h('div', { class: 'sm' }, `${x.from_name ?? tx('inStock')} → ${x.to_name}`),
+      h('div', { class: 'xs mut' }, [fmtDateTime(x.created_at, lang), x.by_name, x.note].filter(Boolean).join(' · '))), hoPill(x.status)))) : h('div', { class: 'mut sm' }, tx('nothing')),
+    h('div', { class: 'dsec' }, tx('qr')), qr,
+  ] as Node[], [
+    h('button', { type: 'button', class: 'btn', onclick: () => printLabels([a]) }, tx('print')),
+    mgr && a.status !== 'retired' && !pend ? h('button', { type: 'button', class: 'btn', onclick: () => { close(); handOver(a); } }, tx('handOver')) : null,
+    mgr && pend ? h('button', { type: 'button', class: 'btn', onclick: async () => { await rpc('handover_cancel', { p_id: pend.id }); close(); await refresh(); } }, tx('cancel') + ' · ' + tx('handOver')) : null,
+    mgr && a.assigned_to ? h('button', { type: 'button', class: 'btn', onclick: async () => { await rpc('asset_return', { p_asset: a.id, p_note: null }); close(); toast(tx('saved')); await refresh(); } }, tx('returnStock')) : null,
+    mgr ? h('button', { type: 'button', class: 'btn p', onclick: () => { close(); editAsset(a); } }, tx('edit')) : null,
+  ] as Node[]);
+}
+
+function inputFor(f: GField, v: unknown): HTMLInputElement | HTMLSelectElement {
+  const val = v === undefined || v === null ? '' : String(v);
+  if (f.kind === 'choice') return h('select', null, opt('', '—', !val), (f.options ?? []).map((o) => opt(o, o, o === val)));
+  if (f.kind === 'person') return h('select', null, opt('', '—', !val), people.map((p) => opt(p.id, p.full_name, p.id === val)));
+  return h('input', { type: f.kind === 'number' ? 'number' : f.kind === 'date' ? 'date' : 'text', step: f.kind === 'number' ? 'any' : undefined, value: val });
+}
+
+function editAsset(a?: Asset) {
+  const g = a ? groups.find((x) => x.id === a.group_id)! : grp()!;
+  const pOpts = (sel?: string | null) => [opt('', tx('none'), !sel), ...people.map((p) => opt(p.id, p.full_name, p.id === sel))];
+  const f = {
+    code: h('input', { value: a?.code ?? '', required: true, pattern: '[A-Za-z0-9._\\-]{2,40}', autocapitalize: 'characters' }),
+    name: h('input', { value: a?.name ?? '', required: true }), name_th: h('input', { value: a?.name_th ?? '' }),
+    asset_type: h('select', null, opt('', '—', !a?.asset_type), [...new Set([...g.types, ...(a?.asset_type ? [a.asset_type] : [])])].map((x) => opt(x, x, x === a?.asset_type))),
+    site_id: h('select', null, opt('', tx('none'), !a?.site_id), sites.map((s) => opt(s.id, `${s.code} · ${s.name}`, s.id === a?.site_id))),
+    location: h('input', { value: a?.location ?? '' }),
+    unit_id: h('select', null, opt('', tx('none'), !a?.unit_id), units.map((u) => opt(u.id, u.name, u.id === a?.unit_id))),
+    responsible_id: h('select', null, pOpts(a?.responsible_id)),
+    make: h('input', { value: a?.make ?? '' }), model: h('input', { value: a?.model ?? '' }), serial_no: h('input', { value: a?.serial_no ?? '' }),
+    installed_on: h('input', { type: 'date', value: a?.installed_on ?? '' }),
+    criticality: h('select', null, ['low', 'medium', 'high'].map((c) => opt(c, tx(c as TKey), c === (a?.criticality ?? 'medium')))),
+    status: h('select', null, ['active', 'out_of_service', 'retired'].map((c) => opt(c, tx(c as TKey), c === (a?.status ?? 'active')))),
+    notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
+  };
+  const extra = g.fields.map((gf) => [gf, inputFor(gf, a?.details?.[gf.key])] as const);
+  const { close } = sheet(a ? `${tx('edit')} · ${a.code}` : `${tx('add')} · ${gname(g)}`, [
+    h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
+      field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
+      field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('installed'), f.installed_on),
+      field(tx('criticality'), f.criticality), field(tx('status'), f.status)),
+    extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
+    extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
+    h('div', { class: 'fg' }, field(tx('notes'), f.notes, { full: true })),
+  ] as Node[], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+    const p: Record<string, unknown> = { id: a?.id ?? '', group_id: g.id };
+    for (const [k, el] of Object.entries(f)) p[k] = el.value.trim();
+    const details: Record<string, unknown> = {};
+    for (const [gf, el] of extra) if (el.value !== '') details[gf.key] = gf.kind === 'number' ? Number(el.value) : el.value.trim();
+    p.details = details;
+    await rpc('asset_save', { p });
+    close(); toast(tx('saved')); await refresh();
+  });
+}
+
+function handOver(a: Asset) {
+  const to = h('select', { required: true }, opt('', '—', true), people.filter((p) => p.id !== a.assigned_to).map((p) => opt(p.id, `${p.full_name}${p.unit_name ? ' · ' + p.unit_name : ''}`)));
+  const note = h('textarea', { rows: 2 });
+  const { close } = sheet(`${tx('handOver')} · ${a.code}`, [
+    h('div', { class: 'mut sm' }, `${tx('holder')}: ${a.assigned_name ?? tx('inStock')}`),
+    h('div', { class: 'fg' }, field(tx('handTo'), to, { full: true }), field(tx('note'), note, { full: true })),
+  ], [h('button', { type: 'submit', class: 'btn p' }, tx('handOver'))], async () => {
+    await rpc('handover_start', { p_id: crypto.randomUUID(), p_asset: a.id, p_to: to.value, p_note: note.value.trim() || null });
+    close(); toast(tx('handSent')); await refresh();
+  });
+}
+
+// ---------- handovers ----------
+function handoversView() {
+  const pend = handovers.filter((x) => x.status === 'pending'), done = handovers.filter((x) => x.status !== 'pending').slice(0, 100);
+  const line = (x: Handover) => h('li', null,
+    h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, x.asset_code), ' ', x.asset_name),
+      h('div', { class: 'xs mut' }, `${x.from_name ?? tx('inStock')} → ${x.to_name} · ${fmtDateTime(x.created_at, lang)} · ${tx('by')} ${x.by_name}${x.note ? ' · ' + x.note : ''}${x.response ? ' · ' + x.response : ''}`)),
+    hoPill(x.status),
+    x.status === 'pending' && isManager() ? h('button', { class: 'btn sm', onclick: async () => { await rpc('handover_cancel', { p_id: x.id }); await refresh(); } }, tx('cancel')) : null);
+  return [
+    card(`${tx('waiting')} (${pend.length})`, pend.length ? h('ul', { class: 'list' }, pend.map(line)) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
+    card(tx('history'), done.length ? h('ul', { class: 'list' }, done.map(line)) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
+  ];
+}
+
+// ---------- my assets ----------
+function mineView() {
+  return [
+    groups.some((g) => g.my_role) ? null : h('div', { class: 'banner info' }, tx('noAccess')),
+    toMe.length ? card(`${tx('toYou')} (${toMe.length})`, h('ul', { class: 'list' }, toMe.map((x) => h('li', null,
+      h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, x.asset_code), ' ', x.asset_name),
+        h('div', { class: 'xs mut' }, `${tx('from')} ${x.from_name ?? tx('inStock')} · ${tx('by')} ${x.by_name} · ${fmtDateTime(x.created_at, lang)}${x.note ? ' · ' + x.note : ''}`)),
+      h('button', { class: 'btn sm p', onclick: async () => { await rpc('handover_respond', { p_id: x.id, p_accept: true, p_note: null }); toast(tx('accepted')); await refresh(); } }, tx('accept')),
+      h('button', { class: 'btn sm', onclick: () => declineHandover(x) }, tx('decline'))))), { flush: true }) : null,
+    card(`${tx('yourAssets')} (${mine.length})`, mine.length ? h('ul', { class: 'list' }, mine.map((a) => h('li', null,
+      h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, a.code), ' ', aname(a)),
+        h('div', { class: 'xs mut' }, [a.group_name, a.asset_type, a.make, a.model, a.serial_no].filter(Boolean).join(' · '))), statusPill(a.status)))) :
+      h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
+  ];
+}
+
+function declineHandover(x: Handover) {
+  const note = h('textarea', { rows: 2, required: true });
+  const { close } = sheet(`${tx('decline')} · ${x.asset_code}`, [field(tx('note'), note, { full: true })],
+    [h('button', { type: 'submit', class: 'btn d' }, tx('decline'))], async () => {
+      await rpc('handover_respond', { p_id: x.id, p_accept: false, p_note: note.value.trim() });
+      close(); await refresh();
+    });
+}
+
+// ---------- counts ----------
+function countsView() {
+  return card(`${tx('counts')} (${counts.length})`, counts.length ? h('ul', { class: 'list' }, counts.map((c) => h('li', { class: 'r', onclick: () => openCount(c) },
+    h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, c.ref), ' ', c.title),
+      h('div', { class: 'xs mut' }, [c.site_name ?? tx('allSites'), fmtDateTime(c.started_at, lang), c.started_by_name].join(' · '))),
+    h('span', { class: 'mono sm' }, `${c.found}/${c.expected}`),
+    h('span', { class: `pill ${c.status === 'open' ? 'amb' : 'grn'}` }, tx(c.status === 'open' ? 'open' : 'closed'))))) :
+    h('div', { class: 'empty' }, tx('nothing')), { flush: true });
+}
+
+function newCount() {
+  const g = grp()!;
+  const site = h('select', null, opt('', tx('allSites'), true), sites.filter((s) => assets.some((a) => a.site_id === s.id)).map((s) => opt(s.id, `${s.code} · ${s.name}`)));
+  const title = h('input', { value: `${gname(g)} ${new Date().toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { month: 'short', year: 'numeric' })}` });
+  const { close } = sheet(tx('newCount'), [h('div', { class: 'fg' }, field(tx('countTitle'), title, { full: true }), field(tx('site'), site, { full: true }))],
+    [h('button', { type: 'submit', class: 'btn p' }, tx('newCount'))], async () => {
+      const c = await rpc<Count>('count_start', { p_group: g.id, p_site: site.value || null, p_title: title.value });
+      close(); await refresh(); const full = counts.find((x) => x.id === c.id); if (full) openCount(full);
+    });
+}
+
+async function openCount(c: Count) {
+  const { data } = await sb.from('asset_count_lines').select('*').eq('count_id', c.id);
+  const lines = new Map(((data ?? []) as Line[]).map((l) => [l.asset_id, l]));
+  // the assets the count expects are the group's assets at that site when it started; show what the team can see
+  const scope = assets.filter((a) => (c.site_id ? a.site_id === c.site_id : true) && (a.status !== 'retired' || lines.has(a.id)));
+  const open = c.status === 'open';
+  const list = h('ul', { class: 'list' });
+  const summary = h('div', { class: 'row' });
+  const draw = () => {
+    const found = [...lines.values()].filter((l) => l.found).length, missing = [...lines.values()].filter((l) => !l.found).length;
+    summary.replaceChildren(h('span', { class: 'pill grn' }, `${tx('found')} ${found}`), h('span', { class: 'pill red' }, `${tx('missing')} ${missing}`),
+      h('span', { class: 'pill' }, `${tx('notChecked')} ${Math.max(0, c.expected - found - missing)}`));
+    list.replaceChildren(...scope.map((a) => {
+      const l = lines.get(a.id);
+      return h('li', { class: l ? 'cline done' : 'cline' },
+        h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, a.code), ' ', aname(a)),
+          h('div', { class: 'xs mut' }, l ? `${l.found ? tx('found') : tx('missing')}${l.condition ? ' · ' + l.condition : ''} · ${l.by_name}` : [a.location, a.assigned_name].filter(Boolean).join(' · '))),
+        open ? h('button', { class: `btn sm ${l?.found ? 'p' : ''}`, onclick: () => mark(a.code, true) }, tx('mark')) : null,
+        open ? h('button', { class: `btn sm ${l && !l.found ? 'd' : ''}`, onclick: () => mark(a.code, false) }, tx('markMissing')) : null);
+    }));
+  };
+  const cond = h('select', null, opt('', tx('condition'), true), [['Good', 'good'], ['Damaged', 'damaged'], ['Not working', 'notWorking']].map(([v, k]) => opt(v, tx(k as TKey))));
+  const mark = async (code: string, found: boolean) => {
+    try {
+      await rpc('count_mark', { p_count: c.id, p_asset_code: code, p_found: found, p_condition: cond.value || null, p_note: null });
+      const a = assets.find((x) => x.code.toUpperCase() === code.toUpperCase());
+      if (a) lines.set(a.id, { count_id: c.id, asset_id: a.id, asset_code: a.code, asset_name: a.name, found, condition: cond.value || null, by_name: me.employee!.full_name, at: new Date().toISOString() });
+      toast(`${code} · ${found ? tx('found') : tx('missing')}`); draw();
+    } catch { /* toast shown */ }
+  };
+  const codeIn = h('input', { placeholder: tx('typeCode'), autocapitalize: 'characters' });
+  const codeForm = h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); const v = codeFrom(codeIn.value); if (v) { codeIn.value = ''; mark(v, true); } } },
+    codeIn, cond, h('button', { type: 'submit', class: 'btn p' }, tx('mark')), h('button', { type: 'button', class: 'btn', onclick: () => scan((v) => mark(v, true)) }, tx('scan')));
+  draw();
+  const { close } = sheet(`${c.ref} · ${c.title}`, [
+    h('div', { class: 'mut sm' }, `${c.site_name ?? tx('allSites')} · ${tx('expected')} ${c.expected}`), summary,
+    open ? codeForm : null, list,
+  ] as Node[], [
+    open && isManager() ? h('button', { type: 'button', class: 'btn p', onclick: () => { close(); closeCount(c); } }, tx('closeCount')) : null,
+  ] as Node[]);
+  if (open) codeIn.focus();
+}
+
+function closeCount(c: Count) {
+  const note = h('textarea', { rows: 2 });
+  const { close } = sheet(`${tx('closeCount')} · ${c.ref}`, [h('div', { class: 'mut sm' }, tx('mfa')), field(tx('closeNote'), note, { full: true })],
+    [h('button', { type: 'submit', class: 'btn p' }, tx('closeCount'))], async () => {
+      if (!(await ensureMfa(root, render))) return;
+      const r = await rpc<{ ref: string; expected: number; found: number }>('count_close', { p_count: c.id, p_note: note.value.trim() || null });
+      close(); toast(`${tx('countDone')}: ${r.found}/${r.expected}`); await refresh();
+    });
+}
+
+/** Reads a QR code with the camera, where the browser can. */
+async function scan(onCode: (code: string) => void) {
+  type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
+  const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
+  if (!BD) { toast(tx('scanUnsupported'), 'err'); return; }
+  let stream: MediaStream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch (e) { toast(errText(e), 'err'); return; }
+  const video = h('video', { playsinline: true, muted: true, class: 'scanv' });
+  video.srcObject = stream; video.muted = true;
+  const dlg = h('dialog', { class: 'sheet' }, h('div', { class: 'bd' }, video), h('div', { class: 'ft' }, h('button', { class: 'btn', onclick: () => stop() }, tx('close'))));
+  let done = false;
+  const stop = () => { done = true; stream.getTracks().forEach((tr) => tr.stop()); dlg.close(); dlg.remove(); };
+  document.body.appendChild(dlg); dlg.showModal();
+  await video.play();
+  const det = new BD({ formats: ['qr_code'] });
+  while (!done) {
+    try { const f = await det.detect(video); if (f.length) { stop(); onCode(codeFrom(f[0].rawValue)); return; } } catch { /* frame not ready */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+// ---------- teams and fields (admin) ----------
+function teamView() {
+  const box = h('div', { class: 'empty' }, '…');
+  fillTeam(box);
+  return box;
+}
+
+async function fillTeam(box: HTMLElement) {
+  box.className = '';
+  const { data } = await sb.from('asset_groups').select('*').order('code');
+  const all = (data ?? []) as Group[];
+  const { data: mm } = await sb.from('asset_group_members').select('*').order('full_name');
+  const mem = (mm ?? []) as Member[];
+  if (!people.length) { const { data: pp } = await sb.rpc('asset_people'); people = (pp ?? []) as Person[]; }
+  mount(box, h('div', { class: 'banner info' }, tx('managerHelp')), all.map((g) => {
+    const gm = mem.filter((m) => m.group_id === g.id);
+    const who = h('select', null, opt('', '—', true), people.filter((p) => !gm.some((m) => m.employee_id === p.id)).map((p) => opt(p.id, `${p.full_name} · ${p.email}`)));
+    const role = h('select', null, opt('manager', tx('manager')), opt('staff', tx('staff'), true));
+    return card(`${g.code} · ${gname(g)}${g.active ? '' : ' · ' + tx('retired')}`, [
+      gm.length ? h('ul', { class: 'list' }, gm.map((m) => h('li', null, h('div', { class: 'grow' }, h('div', null, m.full_name), h('div', { class: 'xs mut' }, m.email)),
+        h('span', { class: `pill ${m.role === 'manager' ? 'acc' : ''}` }, tx(m.role as TKey)),
+        h('button', { class: 'btn sm', onclick: async () => { await rpc('admin_set_group_member', { p_group: g.id, p_employee: m.employee_id, p_role: m.role === 'manager' ? 'staff' : 'manager' }); render(); } },
+          m.role === 'manager' ? tx('staff') : tx('manager')),
+        h('button', { class: 'btn sm d', onclick: async () => { await rpc('admin_set_group_member', { p_group: g.id, p_employee: m.employee_id, p_role: '' }); render(); } }, tx('remove'))))) :
+        h('div', { class: 'empty' }, tx('nothing')),
+      h('form', { class: 'row', onsubmit: async (e: Event) => { e.preventDefault(); if (!who.value) return;
+        await rpc('admin_set_group_member', { p_group: g.id, p_employee: who.value, p_role: role.value }); toast(tx('saved')); await loadAll(); render(); } },
+        who, role, h('button', { type: 'submit', class: 'btn sm p' }, tx('addPerson'))),
+    ] as Node[], { acts: [h('button', { class: 'btn sm', onclick: () => editGroup(g) }, tx('fields'))] });
+  }));
+}
+
+function editGroup(g?: Group) {
+  const code = h('input', { value: g?.code ?? '', required: true, pattern: '[A-Za-z0-9]{2,10}', autocapitalize: 'characters' });
+  const name = h('input', { value: g?.name ?? '', required: true }), name_th = h('input', { value: g?.name_th ?? '' });
+  const types = h('textarea', { rows: 5 }, (g?.types ?? []).join('\n'));
+  const active = h('select', null, opt('true', tx('active'), g?.active !== false), opt('false', tx('retired'), g?.active === false));
+  const rows = h('div');
+  const addRow = (f?: GField) => {
+    const label = h('input', { value: f?.label ?? '', placeholder: tx('fieldLabel') }), labelTh = h('input', { value: f?.label_th ?? '', placeholder: tx('fieldLabelTh') });
+    const kind = h('select', null, (['text', 'number', 'date', 'choice', 'person'] as const).map((k) => opt(k, tx(('k' + k[0].toUpperCase() + k.slice(1)) as TKey), k === (f?.kind ?? 'text'))));
+    const options = h('input', { value: (f?.options ?? []).join(', '), placeholder: tx('options') });
+    const r = h('div', { class: 'fieldrow' }, label, labelTh, kind, options, h('button', { type: 'button', class: 'btn sm d', onclick: () => r.remove() }, '✕'));
+    (r as HTMLElement & { read?: () => GField | null }).read = () => {
+      if (!label.value.trim()) return null;
+      const key = f?.key ?? (label.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1').slice(0, 30) || 'f_' + Math.random().toString(36).slice(2, 7));
+      return { key, label: label.value.trim(), label_th: labelTh.value.trim() || undefined, kind: kind.value as GField['kind'],
+        options: kind.value === 'choice' ? options.value.split(',').map((s) => s.trim()).filter(Boolean) : undefined };
+    };
+    rows.appendChild(r);
+  };
+  (g?.fields ?? []).forEach(addRow);
+  const { close } = sheet(g ? `${g.code} · ${tx('fields')}` : tx('newGroup'), [
+    h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th),
+      field(tx('types'), types, { full: true })),
+    h('div', { class: 'dsec' }, tx('fields')), rows,
+    h('button', { type: 'button', class: 'btn sm', onclick: () => addRow() }, '+ ' + tx('addField')),
+  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+    const fields = [...rows.children].map((r) => (r as HTMLElement & { read: () => GField | null }).read()).filter(Boolean);
+    await rpc('admin_save_asset_group', { p: { id: g?.id ?? '', code: code.value, name: name.value, name_th: name_th.value, active: active.value === 'true',
+      types: types.value.split('\n').map((s) => s.trim()).filter(Boolean), fields } });
+    close(); toast(tx('saved')); await loadAll(); render();
+  });
+}
+
+async function refresh() { await loadAll(); render(); }
+
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') location.reload(); });
+start().catch((e) => mount(root, h('div', { class: 'auth' }, h('div', { class: 'box' }, errText(e)))));
