@@ -117,7 +117,7 @@ function render() {
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
-  if (tab === 'risk' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editRisk() }, '+ ' + tx('newRisk')));
+
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
   if (tab === 'team' && isAdmin()) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
   const pending = toMe.length;
@@ -129,7 +129,7 @@ function render() {
   const sw = groups.length > 1 && tab !== 'mine' && tab !== 'team'
     ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
     : null;
-  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView() : tab === 'risk' ? riskView()
+  mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
     : tab === 'mine' ? mineView() : teamView());
 }
 
