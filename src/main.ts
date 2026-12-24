@@ -130,7 +130,7 @@ function render() {
   const pending = toMe.length;
   const view = shell({
     root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
-    groups: navGroups(me, '../', { dash: { href: undefined, onclick: () => goTab(tabs.includes('dashboard') ? 'dashboard' : 'mine') },
+    brand: tx('title'), groups: navGroups(me, '../', { dash: { href: undefined, onclick: () => goTab(tabs.includes('dashboard') ? 'dashboard' : 'mine') },
       work: { href: undefined, onclick: () => goTab('mine'), count: pending || undefined } }),
     title: tx(tab), crumb: tx('title') + (g && !SIDE.includes(tab) && tab !== 'team' ? ' · ' + gname(g) : ''),
     user: me.employee?.email ?? '', acts, onLang: render, tab,
