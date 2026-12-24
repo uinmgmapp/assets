@@ -31,7 +31,7 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['register', 'handovers', 'counts', 'risk', 'mine', 'team'] as const;
+const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const; // risk groups now live in eGRC (Asset groups)
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
