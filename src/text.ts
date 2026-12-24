@@ -27,6 +27,16 @@ const en = {
   egrcSent: 'eGRC receives this asset because it is critical or holds personal data.',
   risk: 'Risk groups', riskHelp: 'Risk groups bundle asset types for risk assessment. eGRC receives each active group with its counts, plus the assets marked critical or holding personal data.',
   newRisk: 'New risk group', riskCode: 'Code (e.g. IT-EUD)', riskTypes: 'Asset types in this group', owner: 'Group owner', inUse: 'In use', description: 'Description',
+  settings: 'Settings', autoNo: 'Leave blank for', late: 'Late, was due', answerBy: 'Answer by', readPolicy: 'Read the Acceptable Use Policy',
+  iConfirm: 'I confirm and accept', typesInSettings: 'Asset types and numbering are under Settings.',
+  numbering: 'Numbering and types', numberFormat: 'Number format', yearlyReset: 'Restart numbers each year', assetTypes: 'Asset types',
+  assetClass: 'Class', ownFormat: 'Own format (optional)', startAt: 'Start at', addType: 'Add type', typeInUse: 'Assets use this type, so it stays.',
+  numberHelp: 'New assets get a number when the code is left blank. Use {CODE} for the type code, {CLASS}, {DEPT} for the unit code, {YYYY} or {YY}, and {SEQ:3} for a running number. Numbers already given never change. Restarting each year needs {YYYY} or {YY}.',
+  hoRules: 'Handover rules', hoAsk: 'Ask the receiver to confirm', hoDays: 'Days to answer', policyLink: 'Acceptable Use Policy link',
+  statement: 'What people confirm', statementTh: 'What people confirm (Thai)',
+  hoHelp: 'When confirming is off, a handover takes effect at once. Changes apply to new handovers.',
+  labelSet: 'QR labels', orgLine: 'Organisation line', teamBand: 'Show team band', bandColour: 'Band colour',
+  assetClasses: 'Asset classes', classHelp: 'One per line. Each asset type belongs to a class. Other is always kept.',
   pendingN: 'Handovers waiting', openCounts: 'Open counts', warrantySoon: 'Warranty ends within 90 days', mfa: 'Closing a count needs two-step sign-in.',
 };
 type Dict = typeof en;
@@ -57,6 +67,16 @@ const th: Dict = {
   egrcSent: 'eGRC ได้รับทรัพย์สินนี้เพราะสำคัญยิ่งหรือเก็บข้อมูลส่วนบุคคล',
   risk: 'กลุ่มความเสี่ยง', riskHelp: 'กลุ่มความเสี่ยงรวมประเภททรัพย์สินเพื่อการประเมินความเสี่ยง eGRC ได้รับทุกกลุ่มที่ใช้งานพร้อมจำนวน และทรัพย์สินที่ระบุว่าสำคัญยิ่งหรือเก็บข้อมูลส่วนบุคคล',
   newRisk: 'กลุ่มความเสี่ยงใหม่', riskCode: 'รหัส (เช่น IT-EUD)', riskTypes: 'ประเภททรัพย์สินในกลุ่มนี้', owner: 'เจ้าของกลุ่ม', inUse: 'ใช้งาน', description: 'คำอธิบาย',
+  settings: 'ตั้งค่า', autoNo: 'เว้นว่างเพื่อใช้', late: 'เกินกำหนด ครบเมื่อ', answerBy: 'ตอบภายใน', readPolicy: 'อ่านนโยบายการใช้งานที่ยอมรับได้',
+  iConfirm: 'ยืนยันและรับ', typesInSettings: 'ประเภททรัพย์สินและเลขที่อยู่ในหน้าตั้งค่า',
+  numbering: 'เลขที่และประเภท', numberFormat: 'รูปแบบเลขที่', yearlyReset: 'เริ่มเลขใหม่ทุกปี', assetTypes: 'ประเภททรัพย์สิน',
+  assetClass: 'หมวด', ownFormat: 'รูปแบบเฉพาะ (ถ้ามี)', startAt: 'เริ่มที่', addType: 'เพิ่มประเภท', typeInUse: 'มีทรัพย์สินใช้ประเภทนี้อยู่ จึงลบไม่ได้',
+  numberHelp: 'ทรัพย์สินใหม่จะได้เลขที่อัตโนมัติเมื่อเว้นรหัสว่าง ใช้ {CODE} แทนรหัสประเภท {CLASS} {DEPT} แทนรหัสหน่วยงาน {YYYY} หรือ {YY} และ {SEQ:3} แทนเลขลำดับ เลขที่ออกแล้วไม่เปลี่ยน การเริ่มเลขใหม่ทุกปีต้องมี {YYYY} หรือ {YY}',
+  hoRules: 'กติกาการส่งมอบ', hoAsk: 'ให้ผู้รับยืนยัน', hoDays: 'จำนวนวันให้ตอบ', policyLink: 'ลิงก์นโยบายการใช้งานที่ยอมรับได้',
+  statement: 'ข้อความที่ผู้รับยืนยัน', statementTh: 'ข้อความที่ผู้รับยืนยัน (ไทย)',
+  hoHelp: 'หากปิดการยืนยัน การส่งมอบจะมีผลทันที การเปลี่ยนแปลงใช้กับการส่งมอบใหม่',
+  labelSet: 'ป้าย QR', orgLine: 'ชื่อองค์กรบนป้าย', teamBand: 'แสดงแถบทีม', bandColour: 'สีแถบ',
+  assetClasses: 'หมวดทรัพย์สิน', classHelp: 'บรรทัดละหนึ่ง ประเภททรัพย์สินแต่ละประเภทอยู่ในหมวดหนึ่ง หมวด Other จะคงอยู่เสมอ',
   pendingN: 'การส่งมอบที่รอรับ', openCounts: 'การตรวจนับที่เปิดอยู่', warrantySoon: 'ประกันหมดภายใน 90 วัน', mfa: 'การปิดการตรวจนับต้องยืนยันตัวตนสองขั้นตอน',
 };
 export type TKey = keyof Dict;

@@ -12,7 +12,11 @@ import { tx, type TKey } from './text';
 
 // ---------- types ----------
 type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
-type Group = { id: string; code: string; name: string; name_th: string | null; fields: GField[]; types: string[]; active: boolean; my_role: 'manager' | 'staff' | null };
+type TypeInfo = { name: string; code: string; cls: string; pattern?: string; start_at?: number };
+type Group = { id: string; code: string; name: string; name_th: string | null; fields: GField[]; types: string[]; active: boolean; my_role: 'manager' | 'staff' | null;
+  type_info: TypeInfo[]; number_format: string; yearly_reset: boolean };
+type Settings = { classes: string[]; handover: { on?: boolean; days?: number; policy_url?: string; statement?: string; statement_th?: string };
+  label: { org_text?: string; band?: boolean; band_color?: string } };
 type Asset = {
   id: string; code: string; name: string; name_th: string | null; site_id: string | null; site_name: string | null; location: string | null;
   make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string;
@@ -21,7 +25,8 @@ type Asset = {
   assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean;
 };
 type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
-  to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null };
+  to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null;
+  statement: string | null; due_on: string | null };
 type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
   status: string; expected: number; found: number; checked: number; started_by_name: string; started_at: string; closed_at: string | null };
 type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string };
@@ -29,7 +34,7 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['register', 'handovers', 'counts', 'mine', 'team'] as const;
+const TABS = ['register', 'handovers', 'counts', 'mine', 'settings', 'team'] as const;
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
@@ -40,6 +45,7 @@ let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? lo
 let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
 let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
+let cfg: Settings = { classes: [], handover: {}, label: {} };
 
 const grp = () => groups.find((g) => g.id === gid);
 const isManager = () => grp()?.my_role === 'manager';
@@ -72,13 +78,15 @@ async function start() {
 
 async function loadAll() {
   const myId = me.employee!.id;
-  const [g, s, u, m, tm] = await Promise.all([
+  const [g, s, u, m, tm, st] = await Promise.all([
     sb.from('asset_groups').select('*').order('code'),
     sb.from('sites').select('id, code, name').order('code'),
     sb.from('units').select('id, code, name').order('name'),
     sb.from('assets').select('*').eq('assigned_to', myId).order('code'),
     sb.from('asset_handovers').select('*').eq('to_id', myId).eq('status', 'pending').order('created_at', { ascending: false }),
+    sb.rpc('assets_settings'),
   ]);
+  if (st.data) cfg = st.data as Settings;
   groups = ((g.data ?? []) as Group[]).filter((x) => x.my_role);
   sites = (s.data ?? []) as Ref[]; units = (u.data ?? []) as Ref[];
   mine = (m.data ?? []) as Asset[]; toMe = (tm.data ?? []) as Handover[];
@@ -109,7 +117,7 @@ async function loadGroup() {
 // ---------- layout ----------
 function render() {
   const g = grp();
-  const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : Boolean(g)));
+  const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : k === 'settings' ? isManager() || isAdmin() : Boolean(g)));
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
@@ -126,7 +134,7 @@ function render() {
     ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
     : null;
   mount(view, sw, tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
-    : tab === 'mine' ? mineView() : teamView());
+    : tab === 'mine' ? mineView() : tab === 'settings' ? settingsView() : teamView());
 }
 
 // ---------- register ----------
@@ -172,7 +180,11 @@ function registerView() {
 
 async function qrLabel(a: Asset) {
   const src = await QRCode.toDataURL(qrUrl(a.code), { margin: 1, width: 240 });
-  return h('div', { class: 'qrlabel' }, h('img', { src, alt: a.code }), h('div', { class: 'b' }, a.code), h('div', { class: 'xs' }, a.name));
+  const L = cfg.label ?? {};
+  const band = L.band !== false ? h('div', { class: 'qband' }, a.group_code || '') : null;
+  if (band) band.style.background = /^#[0-9a-fA-F]{6}$/.test(L.band_color ?? '') ? L.band_color! : '#000000';
+  return h('div', { class: 'qrlabel' }, band, L.org_text ? h('div', { class: 'xs b' }, L.org_text) : null,
+    h('img', { src, alt: a.code }), h('div', { class: 'b' }, a.code), h('div', { class: 'xs' }, a.name));
 }
 
 async function printLabels(list: Asset[]) {
@@ -228,7 +240,7 @@ function editAsset(a?: Asset) {
   const g = a ? groups.find((x) => x.id === a.group_id)! : grp()!;
   const pOpts = (sel?: string | null) => [opt('', tx('none'), !sel), ...people.map((p) => opt(p.id, p.full_name, p.id === sel))];
   const f = {
-    code: h('input', { value: a?.code ?? '', required: true, pattern: '[A-Za-z0-9._\\-]{2,40}', autocapitalize: 'characters' }),
+    code: h('input', { value: a?.code ?? '', required: Boolean(a), pattern: '[A-Za-z0-9._\\-]{2,40}', autocapitalize: 'characters' }),
     name: h('input', { value: a?.name ?? '', required: true }), name_th: h('input', { value: a?.name_th ?? '' }),
     asset_type: h('select', null, opt('', '—', !a?.asset_type), [...new Set([...g.types, ...(a?.asset_type ? [a.asset_type] : [])])].map((x) => opt(x, x, x === a?.asset_type))),
     site_id: h('select', null, opt('', tx('none'), !a?.site_id), sites.map((s) => opt(s.id, `${s.code} · ${s.name}`, s.id === a?.site_id))),
@@ -243,6 +255,13 @@ function editAsset(a?: Asset) {
     notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
   };
   const extra = g.fields.map((gf) => [gf, inputFor(gf, a?.details?.[gf.key])] as const);
+  if (!a) {
+    const suggest = async () => {
+      const { data } = await sb.rpc('asset_next_code', { p_group: g.id, p_type: f.asset_type.value || null, p_unit: f.unit_id.value || null });
+      if (data) f.code.placeholder = `${tx('autoNo')} ${data}`;
+    };
+    f.asset_type.addEventListener('change', suggest); f.unit_id.addEventListener('change', suggest); suggest();
+  }
   const { close } = sheet(a ? `${tx('edit')} · ${a.code}` : `${tx('add')} · ${gname(g)}`, [
     h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
       field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
@@ -281,12 +300,30 @@ function handoversView() {
   const line = (x: Handover) => h('li', null,
     h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, x.asset_code), ' ', x.asset_name),
       h('div', { class: 'xs mut' }, `${x.from_name ?? tx('inStock')} → ${x.to_name} · ${fmtDateTime(x.created_at, lang)} · ${tx('by')} ${x.by_name}${x.note ? ' · ' + x.note : ''}${x.response ? ' · ' + x.response : ''}`)),
+    x.status === 'pending' && x.due_on ? h('span', { class: `pill ${late(x) ? 'red' : ''}` }, `${late(x) ? tx('late') : tx('answerBy')} ${fmtDate(x.due_on, lang)}`) : null,
     hoPill(x.status),
     x.status === 'pending' && isManager() ? h('button', { class: 'btn sm', onclick: async () => { await rpc('handover_cancel', { p_id: x.id }); await refresh(); } }, tx('cancel')) : null);
   return [
     card(`${tx('waiting')} (${pend.length})`, pend.length ? h('ul', { class: 'list' }, pend.map(line)) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
     card(tx('history'), done.length ? h('ul', { class: 'list' }, done.map(line)) : h('div', { class: 'empty' }, tx('nothing')), { flush: true }),
   ];
+}
+
+const late = (x: Handover) => Boolean(x.due_on && x.due_on < new Date().toISOString().slice(0, 10));
+
+function acceptHandover(x: Handover) {
+  const H = cfg.handover ?? {};
+  const text = (lang === 'th' && H.statement_th ? H.statement_th : null) ?? x.statement ?? H.statement ?? '';
+  const pol = /^https:\/\//.test(H.policy_url ?? '') ? H.policy_url! : '';
+  const { close } = sheet(`${tx('accept')} · ${x.asset_code}`, [
+    h('div', null, h('span', { class: 'ref' }, x.asset_code), ' ', x.asset_name),
+    x.due_on ? h('div', { class: 'xs mut' }, `${tx('answerBy')} ${fmtDate(x.due_on, lang)}`) : null,
+    text ? h('div', { class: 'banner info' }, text) : null,
+    pol ? h('a', { href: pol, target: '_blank', rel: 'noopener noreferrer' }, tx('readPolicy')) : null,
+  ] as Node[], [h('button', { type: 'submit', class: 'btn p' }, tx('iConfirm'))], async () => {
+    await rpc('handover_respond', { p_id: x.id, p_accept: true, p_note: null });
+    close(); toast(tx('accepted')); await refresh();
+  });
 }
 
 // ---------- my assets ----------
@@ -296,7 +333,7 @@ function mineView() {
     toMe.length ? card(`${tx('toYou')} (${toMe.length})`, h('ul', { class: 'list' }, toMe.map((x) => h('li', null,
       h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, x.asset_code), ' ', x.asset_name),
         h('div', { class: 'xs mut' }, `${tx('from')} ${x.from_name ?? tx('inStock')} · ${tx('by')} ${x.by_name} · ${fmtDateTime(x.created_at, lang)}${x.note ? ' · ' + x.note : ''}`)),
-      h('button', { class: 'btn sm p', onclick: async () => { await rpc('handover_respond', { p_id: x.id, p_accept: true, p_note: null }); toast(tx('accepted')); await refresh(); } }, tx('accept')),
+      h('button', { class: 'btn sm p', onclick: () => acceptHandover(x) }, tx('accept')),
       h('button', { class: 'btn sm', onclick: () => declineHandover(x) }, tx('decline'))))), { flush: true }) : null,
     card(`${tx('yourAssets')} (${mine.length})`, mine.length ? h('ul', { class: 'list' }, mine.map((a) => h('li', null,
       h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, a.code), ' ', aname(a)),
@@ -444,7 +481,6 @@ async function fillTeam(box: HTMLElement) {
 function editGroup(g?: Group) {
   const code = h('input', { value: g?.code ?? '', required: true, pattern: '[A-Za-z0-9]{2,10}', autocapitalize: 'characters' });
   const name = h('input', { value: g?.name ?? '', required: true }), name_th = h('input', { value: g?.name_th ?? '' });
-  const types = h('textarea', { rows: 5 }, (g?.types ?? []).join('\n'));
   const active = h('select', null, opt('true', tx('active'), g?.active !== false), opt('false', tx('retired'), g?.active === false));
   const rows = h('div');
   const addRow = (f?: GField) => {
@@ -462,16 +498,104 @@ function editGroup(g?: Group) {
   };
   (g?.fields ?? []).forEach(addRow);
   const { close } = sheet(g ? `${g.code} · ${tx('fields')}` : tx('newGroup'), [
-    h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th),
-      field(tx('types'), types, { full: true })),
+    h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th)),
+    h('div', { class: 'mut sm' }, tx('typesInSettings')),
     h('div', { class: 'dsec' }, tx('fields')), rows,
     h('button', { type: 'button', class: 'btn sm', onclick: () => addRow() }, '+ ' + tx('addField')),
   ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
     const fields = [...rows.children].map((r) => (r as HTMLElement & { read: () => GField | null }).read()).filter(Boolean);
     await rpc('admin_save_asset_group', { p: { id: g?.id ?? '', code: code.value, name: name.value, name_th: name_th.value, active: active.value === 'true',
-      types: types.value.split('\n').map((s) => s.trim()).filter(Boolean), fields } });
+      fields } });
     close(); toast(tx('saved')); await loadAll(); render();
   });
+}
+
+// ---------- settings ----------
+function settingsView() {
+  const g = grp();
+  const out: Node[] = [];
+  if (g && isManager()) out.push(groupSettings(g));
+  if (isAdmin()) out.push(handoverSettings(), labelSettings(), classSettings());
+  return out;
+}
+
+function groupSettings(g: Group) {
+  const fmt = h('input', { value: g.number_format, required: true });
+  const yr = h('select', null, opt('false', tx('no'), !g.yearly_reset), opt('true', tx('yes'), g.yearly_reset));
+  const rows = h('div');
+  const classes = cfg.classes.length ? cfg.classes : ['Other'];
+  const addRow = (t?: TypeInfo) => {
+    const name = h('input', { value: t?.name ?? '', placeholder: tx('name') });
+    const code = h('input', { value: t?.code ?? '', placeholder: tx('code'), maxlength: '6', autocapitalize: 'characters' });
+    const cls = h('select', null, [...new Set([...classes, ...(t?.cls ? [t.cls] : [])])].map((c) => opt(c, c, c === (t?.cls ?? 'Other'))));
+    const pat = h('input', { value: t?.pattern ?? '', placeholder: tx('ownFormat') });
+    const st = h('input', { type: 'number', min: '1', value: t?.start_at ? String(t.start_at) : '', placeholder: tx('startAt') });
+    const inUse = Boolean(t && assets.some((a) => a.asset_type === t.name));
+    const r = h('div', { class: 'typerow' }, name, code, cls, pat, st,
+      inUse ? h('span', { class: 'pill', title: tx('typeInUse') }, tx('inUse')) : h('button', { type: 'button', class: 'btn sm d', onclick: () => r.remove() }, '✕'));
+    (r as HTMLElement & { read?: () => TypeInfo | null }).read = () => name.value.trim()
+      ? { name: name.value.trim(), code: code.value.trim().toUpperCase(), cls: cls.value, pattern: pat.value.trim() || undefined, start_at: st.value ? Number(st.value) : undefined }
+      : null;
+    rows.appendChild(r);
+  };
+  g.type_info.forEach(addRow);
+  const form = h('form', { onsubmit: async (e: Event) => {
+    e.preventDefault();
+    const type_info = [...rows.children].map((r) => (r as HTMLElement & { read: () => TypeInfo | null }).read()).filter(Boolean);
+    await rpc('asset_group_settings_save', { p: { id: g.id, number_format: fmt.value.trim(), yearly_reset: yr.value === 'true', type_info } });
+    toast(tx('saved')); await refresh();
+  } },
+    h('div', { class: 'mut sm' }, tx('numberHelp')),
+    h('div', { class: 'fg' }, field(tx('numberFormat'), fmt), field(tx('yearlyReset'), yr)),
+    h('div', { class: 'dsec' }, tx('assetTypes')),
+    h('div', { class: 'typerow head xs mut' }, h('span', null, tx('name')), h('span', null, tx('code')), h('span', null, tx('assetClass')),
+      h('span', null, tx('ownFormat')), h('span', null, tx('startAt')), h('span')),
+    rows,
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => addRow() }, '+ ' + tx('addType')),
+      h('button', { type: 'submit', class: 'btn p' }, tx('save'))));
+  return card(`${gname(g)} · ${tx('numbering')}`, form);
+}
+
+function handoverSettings() {
+  const H = cfg.handover ?? {};
+  const on = h('select', null, opt('true', tx('yes'), H.on !== false), opt('false', tx('no'), H.on === false));
+  const days = h('input', { type: 'number', min: '1', max: '90', value: String(H.days ?? 7), required: true });
+  const url = h('input', { type: 'url', value: H.policy_url ?? '', placeholder: 'https://' });
+  const st = h('textarea', { rows: 3, required: true }, H.statement ?? '');
+  const stTh = h('textarea', { rows: 3 }, H.statement_th ?? '');
+  return card(tx('hoRules'), h('form', { onsubmit: async (e: Event) => {
+    e.preventDefault();
+    const r = await rpc<Settings>('assets_settings_save', { p_key: 'assets.handover', p_value: { on: on.value === 'true', days: Number(days.value),
+      policy_url: url.value.trim(), statement: st.value.trim(), statement_th: stTh.value.trim() } });
+    cfg = r; toast(tx('saved'));
+  } },
+    h('div', { class: 'fg' }, field(tx('hoAsk'), on), field(tx('hoDays'), days), field(tx('policyLink'), url, { full: true }),
+      field(tx('statement'), st, { full: true }), field(tx('statementTh'), stTh, { full: true })),
+    h('div', { class: 'mut sm' }, tx('hoHelp')),
+    h('button', { type: 'submit', class: 'btn p' }, tx('save'))));
+}
+
+function labelSettings() {
+  const L = cfg.label ?? {};
+  const org = h('input', { value: L.org_text ?? '', maxlength: '40' });
+  const band = h('select', null, opt('true', tx('yes'), L.band !== false), opt('false', tx('no'), L.band === false));
+  const col = h('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(L.band_color ?? '') ? L.band_color! : '#000000' });
+  return card(tx('labelSet'), h('form', { onsubmit: async (e: Event) => {
+    e.preventDefault();
+    cfg = await rpc<Settings>('assets_settings_save', { p_key: 'assets.label', p_value: { org_text: org.value.trim(), band: band.value === 'true', band_color: col.value } });
+    toast(tx('saved'));
+  } },
+    h('div', { class: 'fg' }, field(tx('orgLine'), org), field(tx('teamBand'), band), field(tx('bandColour'), col)),
+    h('button', { type: 'submit', class: 'btn p' }, tx('save'))));
+}
+
+function classSettings() {
+  const list = h('textarea', { rows: 5 }, cfg.classes.join('\n'));
+  return card(tx('assetClasses'), h('form', { onsubmit: async (e: Event) => {
+    e.preventDefault();
+    cfg = await rpc<Settings>('assets_settings_save', { p_key: 'assets.classes', p_value: list.value.split('\n').map((x) => x.trim()).filter(Boolean) });
+    toast(tx('saved')); render();
+  } }, h('div', { class: 'mut sm' }, tx('classHelp')), field(tx('assetClasses'), list, { full: true }), h('button', { type: 'submit', class: 'btn p' }, tx('save'))));
 }
 
 async function refresh() { await loadAll(); render(); }

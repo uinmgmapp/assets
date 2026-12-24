@@ -13,3 +13,9 @@
   body.printing-labels .labels{display:flex!important}
   body.printing-labels .qrlabel{border:1px solid #000;color:#000}
 }
+
+.typerow{display:grid;grid-template-columns:2fr 80px 1.3fr 1.5fr 80px 40px;gap:6px;align-items:center;margin-bottom:6px}
+.typerow input,.typerow select{min-width:0}
+.typerow.head{margin-bottom:2px}
+@media (max-width:700px){.typerow{grid-template-columns:1fr 1fr}.typerow.head{display:none}}
+.qband{color:#fff;font-weight:600;font-size:11px;text-align:center;padding:1px 0;margin-bottom:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
