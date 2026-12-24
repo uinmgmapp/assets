@@ -19,3 +19,17 @@
 .typerow.head{margin-bottom:2px}
 @media (max-width:700px){.typerow{grid-template-columns:1fr 1fr}.typerow.head{display:none}}
 .qband{color:#fff;font-weight:600;font-size:11px;text-align:center;padding:1px 0;margin-bottom:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.tagpair{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
+.tagfig{margin:0;flex:1 1 200px;max-width:320px;min-width:0}
+.tagfig figcaption{margin-top:4px}
+.tagsvg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+.tagnone{flex:1 1 200px;max-width:320px;aspect-ratio:600/305;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;text-align:center;padding:10px}
+.tagacts{margin-top:4px}
+.tagsticky{position:sticky;top:0;z-index:2;background:var(--panel);padding-bottom:8px}
+.fl.hide{display:none}
+.err{color:var(--red)}
+@media print{
+  body.printing-labels .labels{gap:3mm}
+  body.printing-labels .tagprint{width:60mm;break-inside:avoid}
+  body.printing-labels .tagprint .tagsvg{border:.2mm solid #000;border-radius:2mm}
+}

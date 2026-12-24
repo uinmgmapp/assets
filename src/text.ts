@@ -1,6 +1,16 @@
 import { lang } from './shared/i18n';
 
 const en = {
+  tags: 'Asset tags', assetTag: 'Asset tag', accTag: 'Accounting tag', accNo: 'Accounting number', noAccNo: 'No accounting number yet',
+  accHelp: 'The number on the accounting sticker, for example B01-22-0009. Scanning either sticker finds the asset.',
+  design: 'Sticker design', changeDesign: 'Change the design', stdDesign: 'Standard design', bothTags: 'Both stickers',
+  showLogo: 'Show the logo', logoPic: 'Logo picture', stdLogo: 'Use the standard logo', logoHelp: 'PNG, JPG or SVG. It is shrunk to sticker size.',
+  showOrg: 'Show the company name', orgName: 'Company name on the sticker', orgHelp: 'Leave blank for U INFO.',
+  showQr: 'Show the QR code', qrHelp: 'It holds only the number. Without it, counts and the field app cannot scan the sticker.',
+  showBand: 'Show the band', bandText: 'Text on the band', bandHelp: '10 characters at most.', bandTeam: 'Leave blank to show the team code.',
+  designNote: 'This changes how stickers are drawn and printed. Stickers already on devices stay as they are.',
+  badPic: 'This file is not a picture the browser can read. Use PNG, JPG or SVG.', bigPic: 'This picture is too large. Use a simpler or smaller one.',
+  needBandText: 'Type the text on the band, or hide the band.', sameAcc: 'The same accounting number is on',
   title: 'Assets', register: 'Register', handovers: 'Handovers', counts: 'Counts', mine: 'My work', dashboard: 'Dashboard', team: 'Teams and fields',
   noAccess: 'You are not in an asset team yet. Assets handed to you show under My assets.',
   group: 'Group', allSites: 'All sites', allTypes: 'All types', allStatus: 'All statuses', search: 'Search code, name, serial, holder',
@@ -41,6 +51,16 @@ const en = {
 };
 type Dict = typeof en;
 const th: Dict = {
+  tags: 'ป้ายทรัพย์สิน', assetTag: 'ป้ายทรัพย์สิน', accTag: 'ป้ายบัญชี', accNo: 'เลขทะเบียนบัญชี', noAccNo: 'ยังไม่มีเลขทะเบียนบัญชี',
+  accHelp: 'เลขบนสติกเกอร์บัญชี เช่น B01-22-0009 สแกนสติกเกอร์ใบใดก็พบทรัพย์สินนี้',
+  design: 'รูปแบบสติกเกอร์', changeDesign: 'แก้ไขรูปแบบ', stdDesign: 'รูปแบบมาตรฐาน', bothTags: 'สติกเกอร์ทั้งสองแบบ',
+  showLogo: 'แสดงโลโก้', logoPic: 'รูปโลโก้', stdLogo: 'ใช้โลโก้มาตรฐาน', logoHelp: 'PNG JPG หรือ SVG ระบบย่อขนาดให้พอดีสติกเกอร์',
+  showOrg: 'แสดงชื่อบริษัท', orgName: 'ชื่อบริษัทบนสติกเกอร์', orgHelp: 'เว้นว่างเพื่อใช้ U INFO',
+  showQr: 'แสดง QR โค้ด', qrHelp: 'เก็บเฉพาะเลขทรัพย์สิน หากไม่แสดง การตรวจนับและแอปภาคสนามจะสแกนสติกเกอร์ไม่ได้',
+  showBand: 'แสดงแถบ', bandText: 'ข้อความบนแถบ', bandHelp: 'ไม่เกิน 10 ตัวอักษร', bandTeam: 'เว้นว่างเพื่อแสดงรหัสทีม',
+  designNote: 'การเปลี่ยนนี้มีผลกับสติกเกอร์ที่แสดงและพิมพ์จากระบบ สติกเกอร์ที่ติดบนอุปกรณ์แล้วยังคงเดิม',
+  badPic: 'ไฟล์นี้ไม่ใช่รูปที่เบราว์เซอร์อ่านได้ ใช้ PNG JPG หรือ SVG', bigPic: 'รูปนี้ใหญ่เกินไป ใช้รูปที่เรียบง่ายหรือเล็กลง',
+  needBandText: 'พิมพ์ข้อความบนแถบ หรือซ่อนแถบ', sameAcc: 'เลขทะเบียนบัญชีเดียวกันอยู่ที่',
   title: 'ทรัพย์สิน', register: 'ทะเบียน', handovers: 'การส่งมอบ', counts: 'การตรวจนับ', mine: 'งานของฉัน', dashboard: 'แดชบอร์ด', team: 'ทีมและฟิลด์',
   noAccess: 'คุณยังไม่ได้อยู่ในทีมดูแลทรัพย์สิน ทรัพย์สินที่ส่งมอบให้คุณจะแสดงในทรัพย์สินของฉัน',
   group: 'กลุ่ม', allSites: 'ทุกสถานที่', allTypes: 'ทุกประเภท', allStatus: 'ทุกสถานะ', search: 'ค้นหารหัส ชื่อ ซีเรียล ผู้ถือ',

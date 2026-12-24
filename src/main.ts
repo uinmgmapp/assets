@@ -10,6 +10,7 @@ import { shell, card, field, sheet } from './shared/shell';
 import { navGroups } from './shared/nav';
 import { tx, type TKey } from './text';
 import { scanQr } from './shared/qrscan';
+import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, type TagDesign } from './tags';
 
 // ---------- types ----------
 type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
@@ -17,13 +18,13 @@ type TypeInfo = { name: string; code: string; cls: string; pattern?: string; sta
 type Group = { id: string; code: string; name: string; name_th: string | null; fields: GField[]; types: string[]; active: boolean; my_role: 'manager' | 'staff' | null;
   type_info: TypeInfo[]; number_format: string; yearly_reset: boolean };
 type Settings = { classes: string[]; handover: { on?: boolean; days?: number; policy_url?: string; statement?: string; statement_th?: string };
-  label: { org_text?: string; band?: boolean; band_color?: string } };
+  label: TagDesign };
 type Asset = {
   id: string; code: string; name: string; name_th: string | null; site_id: string | null; site_name: string | null; location: string | null;
   make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string;
   notes: string | null; updated_at: string; group_id: string; group_code: string; group_name: string; asset_type: string | null;
   unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
-  assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean;
+  assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean; accounting_no: string | null;
 };
 type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
   to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null;
@@ -182,7 +183,7 @@ function registerView() {
   const g = grp()!;
   const q = filt.q.toLowerCase();
   const list = assets.filter((a) =>
-    (!q || [a.code, a.name, a.name_th, a.serial_no, a.assigned_name, a.model].some((v) => v && v.toLowerCase().includes(q)))
+    (!q || [a.code, a.name, a.name_th, a.serial_no, a.accounting_no, a.assigned_name, a.model].some((v) => v && v.toLowerCase().includes(q)))
     && (!filt.site || a.site_id === filt.site) && (!filt.type || a.asset_type === filt.type)
     && (filt.status === '' || (filt.status === 'live' ? a.status !== 'retired' : a.status === filt.status)));
   const soon = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10), today = new Date().toISOString().slice(0, 10);
@@ -218,17 +219,22 @@ function registerView() {
   ];
 }
 
-async function qrLabel(a: Asset) {
-  const src = await QRCode.toDataURL(qrUrl(a.code), { margin: 1, width: 240 });
-  const L = cfg.label ?? {};
-  const band = L.band !== false ? h('div', { class: 'qband' }, a.group_code || '') : null;
-  if (band) band.style.background = /^#[0-9a-fA-F]{6}$/.test(L.band_color ?? '') ? L.band_color! : '#000000';
-  return h('div', { class: 'qrlabel' }, band, L.org_text ? h('div', { class: 'xs b' }, L.org_text) : null,
-    h('img', { src, alt: a.code }), h('div', { class: 'b' }, a.code), h('div', { class: 'xs' }, a.name));
+/** One sticker, drawn as an element. */
+function tagFig(no: string, asset: boolean, a?: Asset, d: TagDesign = cfg.label) {
+  return h('figure', { class: 'tagfig' }, svgEl(tagSvg(no, asset, d, a?.group_code ?? '')), h('figcaption', { class: 'xs mut' }, asset ? tx('assetTag') : tx('accTag')));
+}
+
+/** Both stickers of an asset: the asset tag, then the accounting tag when it has an accounting number. */
+function tagPair(a: Asset) {
+  return h('div', { class: 'tagpair' }, tagFig(a.code, true, a),
+    a.accounting_no ? tagFig(a.accounting_no, false, a) : h('div', { class: 'tagnone sm mut' }, tx('noAccNo')));
 }
 
 async function printLabels(list: Asset[]) {
-  const box = h('div', { class: 'labels print-only' }, await Promise.all(list.map(qrLabel)));
+  const box = h('div', { class: 'labels print-only' }, list.flatMap((a) => [
+    h('div', { class: 'tagprint' }, svgEl(tagSvg(a.code, true, cfg.label, a.group_code))),
+    a.accounting_no ? h('div', { class: 'tagprint' }, svgEl(tagSvg(a.accounting_no, false, cfg.label, a.group_code))) : null,
+  ]).filter(Boolean) as Node[]);
   document.body.appendChild(box);
   document.body.classList.add('printing-labels');
   window.addEventListener('afterprint', () => { box.remove(); document.body.classList.remove('printing-labels'); }, { once: true });
@@ -240,8 +246,7 @@ function showAsset(a: Asset) {
   const row = (l: string, v: unknown) => (v === null || v === undefined || v === '' ? null : h('div', { class: 'fl' }, h('label', null, l), h('div', null, String(v))));
   const hist = handovers.filter((x) => x.asset_id === a.id);
   const pend = hist.find((x) => x.status === 'pending');
-  const qr = h('div');
-  qrLabel(a).then((el) => qr.replaceChildren(el));
+  const same = a.accounting_no ? assets.filter((x) => x.id !== a.id && x.accounting_no && x.accounting_no.toUpperCase() === a.accounting_no!.toUpperCase()) : [];
   const mgr = g?.my_role === 'manager';
   const { close } = sheet(`${a.code} · ${aname(a)}`, [
     h('div', { class: 'row' }, statusPill(a.status), h('span', { class: 'pill' }, a.group_name), a.asset_type ? h('span', { class: 'pill' }, a.asset_type) : null),
@@ -250,7 +255,7 @@ function showAsset(a: Asset) {
     h('div', { class: 'fg' },
       row(tx('holder'), a.assigned_name ?? tx('inStock')), row(tx('responsible'), a.responsible_name),
       row(tx('site'), a.site_name), row(tx('location'), a.location), row(tx('unit'), a.unit_name),
-      row(tx('make'), a.make), row(tx('model'), a.model), row(tx('serial'), a.serial_no),
+      row(tx('make'), a.make), row(tx('model'), a.model), row(tx('serial'), a.serial_no), row(tx('accNo'), a.accounting_no),
       row(tx('installed'), a.installed_on ? fmtDate(a.installed_on, lang) : null), row(tx('criticality'), tx(a.criticality as TKey)), row(tx('holdsPd'), a.holds_pd ? tx('yes') : tx('no')),
       (g?.fields ?? []).map((f) => { const v = a.details?.[f.key]; return row(flabel(f), f.kind === 'date' && v ? fmtDate(String(v), lang)
         : f.kind === 'person' && v ? people.find((p) => p.id === v)?.full_name ?? '' : v); }),
@@ -259,7 +264,8 @@ function showAsset(a: Asset) {
     hist.length ? h('ul', { class: 'list' }, hist.map((x) => h('li', null, h('div', { class: 'grow' },
       h('div', { class: 'sm' }, `${x.from_name ?? tx('inStock')} → ${x.to_name}`),
       h('div', { class: 'xs mut' }, [fmtDateTime(x.created_at, lang), x.by_name, x.note].filter(Boolean).join(' · '))), hoPill(x.status)))) : h('div', { class: 'mut sm' }, tx('nothing')),
-    h('div', { class: 'dsec' }, tx('qr')), qr,
+    h('div', { class: 'dsec' }, tx('tags')), tagPair(a),
+    same.length ? h('div', { class: 'banner warn' }, `${tx('sameAcc')}: ${same.map((x) => x.code).join(', ')}`) : null,
   ] as Node[], [
     h('button', { type: 'button', class: 'btn', onclick: () => printLabels([a]) }, tx('print')),
     mgr && a.status !== 'retired' && !pend ? h('button', { type: 'button', class: 'btn', onclick: () => { close(); handOver(a); } }, tx('handOver')) : null,
@@ -288,6 +294,7 @@ function editAsset(a?: Asset) {
     unit_id: h('select', null, opt('', tx('none'), !a?.unit_id), units.map((u) => opt(u.id, u.name, u.id === a?.unit_id))),
     responsible_id: h('select', null, pOpts(a?.responsible_id)),
     make: h('input', { value: a?.make ?? '' }), model: h('input', { value: a?.model ?? '' }), serial_no: h('input', { value: a?.serial_no ?? '' }),
+    accounting_no: h('input', { value: a?.accounting_no ?? '', maxlength: '40', autocapitalize: 'characters' }),
     installed_on: h('input', { type: 'date', value: a?.installed_on ?? '' }),
     criticality: h('select', null, ['low', 'medium', 'high', 'critical'].map((c) => opt(c, tx(c as TKey), c === (a?.criticality ?? 'medium')))),
     holds_pd: h('select', null, opt('false', tx('no'), !a?.holds_pd), opt('true', tx('yes'), Boolean(a?.holds_pd))),
@@ -305,7 +312,7 @@ function editAsset(a?: Asset) {
   const { close } = sheet(a ? `${tx('edit')} · ${a.code}` : `${tx('add')} · ${gname(g)}`, [
     h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
       field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
-      field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('installed'), f.installed_on),
+      field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('accNo'), f.accounting_no, { help: tx('accHelp') }), field(tx('installed'), f.installed_on),
       field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd), field(tx('status'), f.status)),
     extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
     extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
@@ -434,7 +441,9 @@ async function openCount(c: Count) {
     }));
   };
   const cond = h('select', null, opt('', tx('condition'), true), [['Good', 'good'], ['Damaged', 'damaged'], ['Not working', 'notWorking']].map(([v, k]) => opt(v, tx(k as TKey))));
-  const mark = async (code: string, found: boolean) => {
+  const mark = async (raw: string, found: boolean) => {
+    const hit = assets.find((x) => x.code.toUpperCase() === raw.toUpperCase()) ?? assets.find((x) => (x.accounting_no ?? '').toUpperCase() === raw.toUpperCase());
+    const code = hit?.code ?? raw;
     try {
       await rpc('count_mark', { p_count: c.id, p_asset_code: code, p_found: found, p_condition: cond.value || null, p_note: null });
       const a = assets.find((x) => x.code.toUpperCase() === code.toUpperCase());
@@ -603,17 +612,66 @@ function handoverSettings() {
 }
 
 function labelSettings() {
-  const L = cfg.label ?? {};
-  const org = h('input', { value: L.org_text ?? '', maxlength: '40' });
-  const band = h('select', null, opt('true', tx('yes'), L.band !== false), opt('false', tx('no'), L.band === false));
-  const col = h('input', { type: 'color', value: /^#[0-9a-fA-F]{6}$/.test(L.band_color ?? '') ? L.band_color! : '#000000' });
-  return card(tx('labelSet'), h('form', { onsubmit: async (e: Event) => {
-    e.preventDefault();
-    cfg = await rpc<Settings>('assets_settings_save', { p_key: 'assets.label', p_value: { org_text: org.value.trim(), band: band.value === 'true', band_color: col.value } });
-    toast(tx('saved'));
-  } },
-    h('div', { class: 'fg' }, field(tx('orgLine'), org), field(tx('teamBand'), band), field(tx('bandColour'), col)),
-    h('button', { type: 'submit', class: 'btn p' }, tx('save'))));
+  return card(tx('design'), [labelSettingsPair(cfg.label), h('div', { class: 'tagacts' }, h('button', { class: 'btn sm', onclick: () => editDesign() }, tx('changeDesign')))]);
+}
+
+function editDesign() {
+  const s = tagDesign(cfg.label);
+  let logoImg = s.logo_img;
+  const yn = (v: boolean) => h('select', null, opt('true', tx('yes'), v), opt('false', tx('no'), !v));
+  const f = {
+    logo: yn(s.logo), org: yn(s.org), org_text: h('input', { value: s.org_text, maxlength: '40' }), qr: yn(s.qr),
+    band: yn(s.band), band_text: h('input', { value: s.band_text, maxlength: '10' }), band_color: h('input', { type: 'color', value: s.band_color }),
+    acc_band: yn(s.acc_band), acc_text: h('input', { value: s.acc_text, maxlength: '10' }), acc_color: h('input', { type: 'color', value: s.acc_color }),
+  };
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml' });
+  const err = h('div', { class: 'err sm' });
+  const read = (): TagDesign => ({ logo: f.logo.value === 'true', logo_img: logoImg, org: f.org.value === 'true', org_text: f.org_text.value.trim(), qr: f.qr.value === 'true',
+    band: f.band.value === 'true', band_text: f.band_text.value.trim(), band_color: f.band_color.value,
+    acc_band: f.acc_band.value === 'true', acc_text: f.acc_text.value.trim(), acc_color: f.acc_color.value });
+  const preview = h('div', { class: 'tagsticky' });
+  const show = (el: HTMLElement, on: boolean) => { (el.closest('.fl') as HTMLElement | null)?.classList.toggle('hide', !on); };
+  const draw = () => {
+    const d = read();
+    preview.replaceChildren(labelSettingsPair(d));
+    show(file, d.logo!); show(f.org_text, d.org!); show(f.band_text, d.band!); show(f.band_color, d.band!); show(f.acc_text, d.acc_band!); show(f.acc_color, d.acc_band!);
+  };
+  file.addEventListener('change', async () => {
+    const x = file.files?.[0]; if (!x) return; err.textContent = '';
+    try { logoImg = await shrinkLogo(x); draw(); } catch (e) { file.value = ''; err.textContent = (e as Error).message === 'big' ? tx('bigPic') : tx('badPic'); }
+  });
+  const { close } = sheet(tx('design'), [
+    preview,
+    h('div', { class: 'dsec' }, tx('bothTags')),
+    h('div', { class: 'fg' }, field(tx('showLogo'), f.logo),
+      field(tx('logoPic'), h('div', { class: 'row' }, file, h('button', { type: 'button', class: 'btn sm', onclick: () => { logoImg = ''; file.value = ''; draw(); } }, tx('stdLogo'))), { help: tx('logoHelp') }),
+      field(tx('showOrg'), f.org), field(tx('orgName'), f.org_text, { help: tx('orgHelp') }), field(tx('showQr'), f.qr, { help: tx('qrHelp') })),
+    h('div', { class: 'dsec' }, tx('assetTag')),
+    h('div', { class: 'fg' }, field(tx('showBand'), f.band), field(tx('bandText'), f.band_text, { help: tx('bandTeam') }), field(tx('bandColour'), f.band_color)),
+    h('div', { class: 'dsec' }, tx('accTag')),
+    h('div', { class: 'fg' }, field(tx('showBand'), f.acc_band), field(tx('bandText'), f.acc_text, { help: tx('bandHelp') }), field(tx('bandColour'), f.acc_color)),
+    h('div', { class: 'mut sm' }, tx('designNote')), err,
+  ] as Node[], [
+    h('button', { type: 'button', class: 'btn', onclick: () => {
+      logoImg = ''; file.value = '';
+      for (const [k, el] of Object.entries(f)) el.value = String((TAG_DEF as Record<string, unknown>)[k]);
+      draw();
+    } }, tx('stdDesign')),
+    h('button', { type: 'submit', class: 'btn p' }, tx('save')),
+  ], async () => {
+    const d = read();
+    if (d.acc_band && !d.acc_text) { err.textContent = tx('needBandText'); return; }
+    try { cfg = await rpc<Settings>('assets_settings_save', { p_key: 'assets.label', p_value: d }); close(); toast(tx('saved')); render(); } catch { /* shown */ }
+  });
+  for (const el of Object.values(f)) { el.addEventListener('input', draw); el.addEventListener('change', draw); }
+  draw();
+}
+
+function labelSettingsPair(d: TagDesign) {
+  const sample = assets.find((a) => a.accounting_no) ?? assets[0];
+  return h('div', { class: 'tagpair' },
+    h('figure', { class: 'tagfig' }, svgEl(tagSvg(sample?.code ?? 'IT-CO2-0039', true, d, sample?.group_code ?? grp()?.code ?? 'IT')), h('figcaption', { class: 'xs mut' }, tx('assetTag'))),
+    h('figure', { class: 'tagfig' }, svgEl(tagSvg(sample?.accounting_no ?? 'B01-22-0009', false, d)), h('figcaption', { class: 'xs mut' }, tx('accTag'))));
 }
 
 function classSettings() {
