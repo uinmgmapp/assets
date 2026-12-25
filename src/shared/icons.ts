@@ -21,6 +21,7 @@ export const ICONS: Record<string, string> = {
   users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6',
   monitor: 'M3 4h18v12H3zM8 20h8M12 16v4M9 8h6v4H9z',
   file: 'M6 2h9l5 5v15H6zM14 2v6h6',
+  kanban: 'M3 4h18v16H3zM9 4v16M15 4v16M5 8h2M11 8h2M17 8h2M5 12h2M17 12h2M11 12h2M5 16h2',
   target: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 12h.01',
   idcard: 'M3 5h18v14H3zM9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 16a3.5 3.5 0 0 1 7 0M14 9h4M14 13h4',
   briefcase: 'M3 8h18v12H3zM8 8V5h8v3M3 13h18',
@@ -32,6 +33,9 @@ export const ICONS: Record<string, string> = {
   book: 'M4 4h6a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h7z',
   back: 'M15 5l-7 7 7 7',
   building: 'M4 21V4h11v17M15 9h5v12M2 21h20M7 8h2M11 8h1M7 12h2M11 12h1M7 16h2M11 16h1M17 13h1M17 17h1',
+  cart: 'M3 4h2l2.4 11h10.2L20 7H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM17 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2',
+  truck: 'M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+  alert: 'M12 3L2 21h20L12 3zM12 10v5M12 18v.5',
 };
 
 export function icon(name: string): SVGSVGElement {

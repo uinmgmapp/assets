@@ -13,9 +13,7 @@ export type ModNav = { dash: Partial<NavItem>; work: Partial<NavItem> };
  * The Apps and Coming later groups show only on the portal's Home (apps: true).
  */
 export function navGroups(me: Whoami, base: string, mod?: ModNav, apps = false): NavGroup[] {
-  const a = me.access;
   const portal = base + '#';
-  const byName = (x: NavItem, y: NavItem) => x.label.localeCompare(y.label);
   const top: NavGroup = { items: [
       { key: 'home', label: t('home2'), href: base, icon: 'home' },
       { key: 'dash', label: t('dashboard'), href: portal + 'dashboard', icon: 'chart', ...(mod?.dash ?? {}) },
@@ -25,18 +23,59 @@ export function navGroups(me: Whoami, base: string, mod?: ModNav, apps = false):
   if (!apps) return [top];
   return [
     top,
-    { title: t('apps'), items: [
-      ...(a.admin || a.portal === 'grc' ? [{ key: 'egrc', label: t('tileEgrc'), href: CONFIG.egrcUrl, icon: 'shield' }] : []),
-      ...(me.employee ? [{ key: 'assets', label: t('tileAssets'), href: base + 'assets/', icon: 'box' }] : []),
-      ...(me.employee ? [{ key: 'emp', label: t('tileEmp'), href: base + 'employee/', icon: 'idcard' }] : []),
-      ...(me.employee ? [{ key: 'it', label: t('tileIt'), href: base + 'it/', icon: 'monitor' }] : []),
-      ...(a.admin || a.facility ? [{ key: 'facility', label: t('tileFac'), href: base + 'facility/', icon: 'building' }] : []),
-      ...(a.admin || a.hr ? [{ key: 'hr', label: t('tileHr'), href: base + 'hr/', icon: 'briefcase' }] : []),
-      ...(a.admin ? [{ key: 'admin', label: t('tileAdmin'), href: base + 'admin/', icon: 'lock' }] : []),
-    ].sort(byName) },
-    { title: t('tileSoon'), items: [
-      { key: 'proc', label: t('tileProc'), off: true, icon: 'file' },
-      { key: 'bizdev', label: t('tileBizdev'), off: true, icon: 'target' },
-    ].sort(byName) },
+    { title: t('selfApps'), items: selfApps(me, base).map(({ key, label, href, icon }) => ({ key, label, href, icon })) },
+    { title: t('funcApps'), items: funcApps(me, base).map(({ key, label, href, icon }) => ({ key, label, href, icon })) },
   ];
+}
+
+/** Is this app licensed? Workplace core (no key) always is. */
+export const licensed = (me: Whoami, key: string | null) => !key || !me.apps || me.apps.includes(key);
+/** Which licence each Self App and Functional App needs (null: part of the workplace core). */
+export const LICENCE_OF: Record<string, string | null> = {
+  leave: 'hr', time: 'hr', profile: 'hr', supplies: 'facility', visitors: 'facility', myassets: 'assets', mytraining: 'training', itaccess: 'it', purchase: 'procurement',
+  incident: null, phone: null, egrc: 'egrc', assets: 'assets', it: 'it', facility: 'facility', bizdev: 'bizdev', training: 'training', hr: 'hr', projects: 'projects',
+  procurement: 'procurement', suppliers: 'suppliers', admin: null,
+};
+
+export type AppTile = { key: string; label: string; sub: string; href: string; icon: string; abbr: string };
+
+/**
+ * Self Apps: what every employee uses for themselves. Each opens its page in the platform that serves it.
+ * The field app's Self tiles show the same set (apps/field), so keep the two in step.
+ */
+export function selfApps(me: Whoami, base: string): AppTile[] {
+  if (!me.employee) return [];
+  const x = (key: string, label: string, sub: string, href: string, icon: string, abbr: string): AppTile => ({ key, label: t(label as never), sub: t(sub as never), href: base + href, icon, abbr });
+  return [
+    x('leave', 'saLeave', 'saLeaveSub', 'employee/#leave', 'calendar', 'LV'),
+    x('time', 'saTime', 'saTimeSub', 'employee/#attendance', 'clock', 'TA'),
+    x('profile', 'saProfile', 'saProfileSub', 'employee/#details', 'user', 'MP'),
+    x('supplies', 'saSupplies', 'saSuppliesSub', 'employee/#supplies', 'bag', 'SU'),
+    x('myassets', 'saAssets', 'saAssetsSub', 'assets/#mine', 'box', 'MA'),
+    x('mytraining', 'saTraining', 'saTrainingSub', 'training/#mine', 'book', 'TR'),
+    x('itaccess', 'saIt', 'saItSub', 'it/#requests', 'key', 'IT'),
+    x('visitors', 'saVisitors', 'saVisitorsSub', 'employee/#visitors', 'idcard', 'VI'),
+    x('purchase', 'saPurchase', 'saPurchaseSub', 'procurement/#mine', 'cart', 'PR'),
+    x('incident', 'saIncident', 'saIncidentSub', 'employee/#incident', 'alert', 'RI'),
+    x('phone', 'saPhone', 'saPhoneSub', 'employee/#phone', 'phone', 'PH'),
+  ].filter((a) => licensed(me, LICENCE_OF[a.key] ?? null));
+}
+
+/** Functional Apps: each team's own platform, for the people who work in that team. Sorted by name. */
+export function funcApps(me: Whoami, base: string): AppTile[] {
+  const a = me.access;
+  const x = (key: string, label: string, sub: string, href: string, icon: string, abbr: string): AppTile => ({ key, label: t(label as never), sub: t(sub as never), href, icon, abbr });
+  return [
+    a.admin || a.portal === 'grc' ? x('egrc', 'tileEgrc', 'tileEgrcSub', CONFIG.egrcUrl, 'shield', 'GRC') : null,
+    a.admin || a.it || a.facility ? x('assets', 'tileAssets', 'tileAssetsSub', base + 'assets/', 'box', 'AS') : null,
+    a.admin || a.it ? x('it', 'tileIt', 'tileItSub', base + 'it/', 'monitor', 'IT') : null,
+    a.admin || a.facility ? x('facility', 'tileFac', 'tileFacSub', base + 'facility/', 'building', 'FM') : null,
+    a.admin || a.bizdev ? x('bizdev', 'tileBizdev', 'tileBizdevSub', base + 'bizdev/', 'target', 'BD') : null,
+    a.admin || a.training ? x('training', 'tileTraining', 'tileTrainingSub', base + 'training/', 'book', 'TR') : null,
+    a.admin || a.hr ? x('hr', 'tileHr', 'tileHrSub', base + 'hr/', 'briefcase', 'HR') : null,
+    a.admin || a.projects || ['head', 'salesadmin', 'implementation'].includes(a.bizdev ?? '') ? x('projects', 'tilePm', 'tilePmSub', base + 'projects/', 'kanban', 'PM') : null,
+    a.admin || a.procurement ? x('procurement', 'tileProc', 'tileProcSub', base + 'procurement/', 'cart', 'PC') : null,
+    a.admin || a.suppliers || ['admin', 'accounting'].includes(a.procurement ?? '') ? x('suppliers', 'tileSup', 'tileSupSub', base + 'suppliers/', 'truck', 'SP') : null,
+    a.admin ? x('admin', 'tileAdmin', 'tileAdminSub', base + 'admin/', 'lock', 'AD') : null,
+  ].filter((v): v is AppTile => Boolean(v) && licensed(me, LICENCE_OF[v!.key] ?? null)).sort((p, q) => p.label.localeCompare(q.label));
 }
