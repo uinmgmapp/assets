@@ -123,7 +123,7 @@ async function loadGroup() {
 function render() {
   const g = grp();
   const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : k === 'settings' ? isManager() || isAdmin() : Boolean(g)));
-  const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + (k === 'dashboard' ? 'team' : k)); render(); };
+  const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
