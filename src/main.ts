@@ -44,7 +44,9 @@ const root = document.getElementById('app')!;
 let me: Whoami;
 let groups: Group[] = [];
 let gid = localStorage.getItem('assets-group') ?? '';
-let tab: Tab = (TABS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'dashboard';
+/** The page in the address: Self/Team in the menu opens the overview, shown as #team (old #dashboard links still work). */
+const hashKey = () => { const k = location.hash.slice(1); return k === 'team' ? 'dashboard' : k; };
+let tab: Tab = (TABS as readonly string[]).includes(hashKey()) ? hashKey() as Tab : 'dashboard';
 let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine: Asset[] = [], toMe: Handover[] = [];
 let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
@@ -121,7 +123,7 @@ async function loadGroup() {
 function render() {
   const g = grp();
   const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : k === 'settings' ? isManager() || isAdmin() : Boolean(g)));
-  const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
+  const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + (k === 'dashboard' ? 'team' : k)); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
