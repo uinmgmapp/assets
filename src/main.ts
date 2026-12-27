@@ -148,7 +148,7 @@ function render() {
 
 // ---------- dashboard: every group you are in ----------
 function dashboardView() {
-  const box = h('div', { class: 'empty' }, '…');
+  const box = h('div', { class: 'empty' }, h('span', { class: 'spin sm', role: 'status', 'aria-label': '…' }));
   fillDashboard(box);
   return box;
 }
@@ -486,7 +486,7 @@ async function scan(onCode: (code: string) => void) {
 
 // ---------- teams and fields (admin) ----------
 function teamView() {
-  const box = h('div', { class: 'empty' }, '…');
+  const box = h('div', { class: 'empty' }, h('span', { class: 'spin sm', role: 'status', 'aria-label': '…' }));
   fillTeam(box);
   return box;
 }
