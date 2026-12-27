@@ -1,6 +1,7 @@
 import { lang } from './shared/i18n';
 
 const en = {
+  notOnList: 'Not on the list',
   tags: 'Asset tags', assetTag: 'Asset tag', accTag: 'Accounting tag', accNo: 'Accounting number', noAccNo: 'No accounting number yet',
   accHelp: 'The number on the accounting sticker, for example B01-22-0009. Scanning either sticker finds the asset.',
   design: 'Sticker design', changeDesign: 'Change the design', stdDesign: 'Standard design', bothTags: 'Both stickers',
@@ -51,6 +52,7 @@ const en = {
 };
 type Dict = typeof en;
 const th: Dict = {
+  notOnList: 'ไม่อยู่ในรายการ',
   tags: 'ป้ายทรัพย์สิน', assetTag: 'ป้ายทรัพย์สิน', accTag: 'ป้ายบัญชี', accNo: 'เลขทะเบียนบัญชี', noAccNo: 'ยังไม่มีเลขทะเบียนบัญชี',
   accHelp: 'เลขบนสติกเกอร์บัญชี เช่น B01-22-0009 สแกนสติกเกอร์ใบใดก็พบทรัพย์สินนี้',
   design: 'รูปแบบสติกเกอร์', changeDesign: 'แก้ไขรูปแบบ', stdDesign: 'รูปแบบมาตรฐาน', bothTags: 'สติกเกอร์ทั้งสองแบบ',

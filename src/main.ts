@@ -31,7 +31,7 @@ type Handover = { id: string; asset_id: string; asset_code: string; asset_name: 
   statement: string | null; due_on: string | null };
 type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
   status: string; expected: number; found: number; checked: number; started_by_name: string; started_at: string; closed_at: string | null };
-type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string };
+type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string; unexpected?: boolean };
 type Person = { id: string; full_name: string; email: string; unit_name: string | null };
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
@@ -430,9 +430,10 @@ async function openCount(c: Count) {
   const list = h('ul', { class: 'list' });
   const summary = h('div', { class: 'row' });
   const draw = () => {
-    const found = [...lines.values()].filter((l) => l.found).length, missing = [...lines.values()].filter((l) => !l.found).length;
+    const all = [...lines.values()], extra = all.filter((l) => l.unexpected).length;
+    const found = all.filter((l) => l.found && !l.unexpected).length, missing = all.filter((l) => !l.found).length;
     summary.replaceChildren(h('span', { class: 'pill grn' }, `${tx('found')} ${found}`), h('span', { class: 'pill red' }, `${tx('missing')} ${missing}`),
-      h('span', { class: 'pill' }, `${tx('notChecked')} ${Math.max(0, c.expected - found - missing)}`));
+      h('span', { class: 'pill' }, `${tx('notChecked')} ${Math.max(0, c.expected - found - missing)}`), extra ? h('span', { class: 'pill amb' }, `${tx('notOnList')} ${extra}`) : '');
     list.replaceChildren(...scope.map((a) => {
       const l = lines.get(a.id);
       return h('li', { class: l ? 'cline done' : 'cline' },
