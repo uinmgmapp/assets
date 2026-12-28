@@ -8,6 +8,7 @@ import { h, mount, toast, fmtDate, fmtDateTime } from './shared/ui';
 import { t, lang } from './shared/i18n';
 import { shell, card, field, sheet } from './shared/shell';
 import { navGroups } from './shared/nav';
+import { icon } from './shared/icons';
 import { tx, type TKey } from './text';
 import { scanQr } from './shared/qrscan';
 import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, type TagDesign } from './tags';
@@ -250,10 +251,11 @@ function showAsset(a: Asset) {
   const pend = hist.find((x) => x.status === 'pending');
   const same = a.accounting_no ? assets.filter((x) => x.id !== a.id && x.accounting_no && x.accounting_no.toUpperCase() === a.accounting_no!.toUpperCase()) : [];
   const mgr = g?.my_role === 'manager';
-  const pic = a.photo_path ? h('div', { class: 'apic' }) : null;
-  if (pic && a.photo_path) void sb.storage.from('asset-photos').createSignedUrl(a.photo_path, 600).then(({ data }) => {
-    if (data?.signedUrl) pic.appendChild(h('img', { src: data.signedUrl, alt: aname(a) }));
-  });
+  // picture at the top left, as on the HR employee profile; group managers change or remove it here at once
+  const pic = photoBlock(a.photo_path ?? null, aname(a), mgr && a.status !== 'retired' ? {
+    change: async (f) => { await savePhoto(a, f); },
+    remove: async () => { await rpc('asset_set_photo', { p_asset: a.id, p_path: null }); void sb.storage.from('asset-photos').remove([a.photo_path!]); },
+  } : null, async () => { close(); toast(tx('saved')); await refresh(); const fresh = assets.find((x) => x.id === a.id); if (fresh) showAsset(fresh); });
   const { close } = sheet(`${a.code} · ${aname(a)}`, [
     pic,
     h('div', { class: 'row' }, statusPill(a.status), h('span', { class: 'pill' }, a.group_name), a.asset_type ? h('span', { class: 'pill' }, a.asset_type) : null),
@@ -308,9 +310,12 @@ function editAsset(a?: Asset) {
     status: h('select', null, ['active', 'out_of_service', 'retired'].map((c) => opt(c, tx(c as TKey), c === (a?.status ?? 'active')))),
     notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
   };
-  const photo = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }) as HTMLInputElement;
-  let dropPhoto = false;
-  const dropBtn = a?.photo_path ? h('button', { type: 'button', class: 'btn sm', onclick: () => { dropPhoto = true; dropBtn!.replaceWith(h('span', { class: 'xs mut' }, tx('photoRemove') + ' ✓')); } }, tx('photoRemove')) : null;
+  // the picture waits for Save here, so a new asset can have one too
+  let newPhoto: File | null = null, dropPhoto = false;
+  const pic = photoBlock(a?.photo_path ?? null, a ? aname(a) : '', {
+    change: async (f) => { newPhoto = f; dropPhoto = false; },
+    remove: async () => { newPhoto = null; dropPhoto = true; },
+  }, null);
   const extra = g.fields.map((gf) => [gf, inputFor(gf, a?.details?.[gf.key])] as const);
   if (!a) {
     const suggest = async () => {
@@ -320,13 +325,13 @@ function editAsset(a?: Asset) {
     f.asset_type.addEventListener('change', suggest); f.unit_id.addEventListener('change', suggest); suggest();
   }
   const { close } = sheet(a ? `${tx('edit')} · ${a.code}` : `${tx('add')} · ${gname(g)}`, [
+    pic,
     h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
       field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
       field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('accNo'), f.accounting_no, { help: tx('accHelp') }), field(tx('installed'), f.installed_on),
       field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd), field(tx('status'), f.status)),
     extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
     extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
-    h('div', { class: 'fg' }, field(tx('photo'), h('div', { class: 'row' }, photo, dropBtn), { full: true, help: tx('photoHelp') })),
     h('div', { class: 'fg' }, field(tx('notes'), f.notes, { full: true })),
   ] as Node[], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
     const p: Record<string, unknown> = { id: a?.id ?? '', group_id: g.id };
@@ -335,23 +340,56 @@ function editAsset(a?: Asset) {
     const details: Record<string, unknown> = {};
     for (const [gf, el] of extra) if (el.value !== '') details[gf.key] = gf.kind === 'number' ? Number(el.value) : el.value.trim();
     p.details = details;
-    const saved = await rpc<{ id: string }>('asset_save', { p });
-    const file = photo.files?.[0];
-    if (file) {
-      // a smaller JPEG keeps the picture quick to open on phones during counts
-      const blob = await shrinkPhoto(file).catch(() => null);
-      if (!blob) { toast(tx('badPic'), 'err'); return; }
-      const path = `${g.id}/${saved.id}-${Date.now()}.jpg`;
-      const { error } = await sb.storage.from('asset-photos').upload(path, blob, { contentType: 'image/jpeg' });
-      if (error) { toast(errText(error), 'err'); return; }
-      await rpc('asset_set_photo', { p_asset: saved.id, p_path: path });
-      if (a?.photo_path) void sb.storage.from('asset-photos').remove([a.photo_path]);
+    const saved = await rpc<{ id: string; group_id: string; photo_path: string | null }>('asset_save', { p });
+    if (newPhoto) {
+      try { await savePhoto({ id: saved.id, group_id: g.id, photo_path: a?.photo_path ?? null }, newPhoto); } catch { return; }
     } else if (dropPhoto && a?.photo_path) {
       await rpc('asset_set_photo', { p_asset: a.id, p_path: null });
       void sb.storage.from('asset-photos').remove([a.photo_path]);
     }
     close(); toast(tx('saved')); await refresh();
   });
+}
+
+/** Uploads a picture for an asset (shrunk to a JPEG), points the asset at it and removes the old one. */
+async function savePhoto(a: { id: string; group_id: string; photo_path?: string | null }, file: File) {
+  // a smaller JPEG keeps the picture quick to open on phones during counts
+  const blob = await shrinkPhoto(file).catch(() => null);
+  if (!blob) { toast(tx('badPic'), 'err'); throw new Error('bad picture'); }
+  const path = `${a.group_id}/${a.id}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from('asset-photos').upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) { toast(errText(error), 'err'); throw error; }
+  await rpc('asset_set_photo', { p_asset: a.id, p_path: path });
+  if (a.photo_path) void sb.storage.from('asset-photos').remove([a.photo_path]);
+}
+
+/** The picture block at the top left of an asset: the picture, a label and hint, and Change / Remove for managers.
+ *  With `done`, each change is saved at once and `done` runs after; without it the caller saves later. */
+function photoBlock(path: string | null, alt: string, edit: { change: (f: File) => Promise<void>; remove: () => Promise<void> } | null, done: (() => Promise<void>) | null) {
+  const box = h('div', { class: 'aphoto' });
+  const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }) as HTMLInputElement;
+  let has = Boolean(path);
+  const frame = h('div', { class: 'aph' }, icon('box'));
+  if (path) void sb.storage.from('asset-photos').createSignedUrl(path, 600).then(({ data }) => {
+    if (data?.signedUrl) frame.replaceChildren(h('img', { src: data.signedUrl, alt }));
+  });
+  const buttons = h('div', { class: 'row' });
+  const drawButtons = () => buttons.replaceChildren(...(edit ? [
+    h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, has ? tx('photoChange') : tx('photoAdd')),
+    has ? h('button', { type: 'button', class: 'btn sm ghost', onclick: async () => {
+      try { await edit.remove(); } catch { return; }
+      has = false; frame.replaceChildren(icon('box')); drawButtons(); if (done) await done();
+    } }, tx('photoRemove')) : null,
+  ].filter(Boolean) as Node[] : []));
+  file.addEventListener('change', async () => {
+    const f = file.files?.[0]; file.value = '';
+    if (!f) return;
+    try { await edit!.change(f); } catch { return; }
+    has = true; frame.replaceChildren(h('img', { src: URL.createObjectURL(f), alt })); drawButtons(); if (done) await done();
+  });
+  drawButtons();
+  box.append(frame, h('div', null, h('div', { class: 'sm b' }, tx('photo')), h('div', { class: 'xs mut' }, tx('photoHelp')), buttons), file);
+  return box;
 }
 
 /** Shrinks a photo to at most 1280 pixels on its longer side, as a JPEG. */
