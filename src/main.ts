@@ -21,7 +21,7 @@ type Settings = { classes: string[]; handover: { on?: boolean; days?: number; po
   label: TagDesign };
 type Asset = {
   id: string; code: string; name: string; name_th: string | null; site_id: string | null; site_name: string | null; location: string | null;
-  make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string;
+  make: string | null; model: string | null; serial_no: string | null; installed_on: string | null; criticality: string; status: string; photo_path?: string | null;
   notes: string | null; updated_at: string; group_id: string; group_code: string; group_name: string; asset_type: string | null;
   unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
   assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean; accounting_no: string | null;
@@ -31,7 +31,7 @@ type Handover = { id: string; asset_id: string; asset_code: string; asset_name: 
   statement: string | null; due_on: string | null };
 type Count = { id: string; ref: string; group_id: string; group_name: string; site_id: string | null; site_name: string | null; title: string;
   status: string; expected: number; found: number; checked: number; started_by_name: string; started_at: string; closed_at: string | null };
-type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string; unexpected?: boolean };
+type Line = { count_id: string; asset_id: string; asset_code: string; asset_name: string; found: boolean; condition: string | null; by_name: string; at: string; unexpected?: boolean; note?: string | null; wrong_location?: boolean };
 type Person = { id: string; full_name: string; email: string; unit_name: string | null };
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
@@ -250,7 +250,12 @@ function showAsset(a: Asset) {
   const pend = hist.find((x) => x.status === 'pending');
   const same = a.accounting_no ? assets.filter((x) => x.id !== a.id && x.accounting_no && x.accounting_no.toUpperCase() === a.accounting_no!.toUpperCase()) : [];
   const mgr = g?.my_role === 'manager';
+  const pic = a.photo_path ? h('div', { class: 'apic' }) : null;
+  if (pic && a.photo_path) void sb.storage.from('asset-photos').createSignedUrl(a.photo_path, 600).then(({ data }) => {
+    if (data?.signedUrl) pic.appendChild(h('img', { src: data.signedUrl, alt: aname(a) }));
+  });
   const { close } = sheet(`${a.code} · ${aname(a)}`, [
+    pic,
     h('div', { class: 'row' }, statusPill(a.status), h('span', { class: 'pill' }, a.group_name), a.asset_type ? h('span', { class: 'pill' }, a.asset_type) : null),
     pend ? h('div', { class: 'banner warn' }, `${tx('waiting')}: ${tx('handTo')} ${pend.to_name}`) : null,
     toEgrc(a) ? h('div', { class: 'banner info' }, tx('egrcSent')) : null,
@@ -303,6 +308,9 @@ function editAsset(a?: Asset) {
     status: h('select', null, ['active', 'out_of_service', 'retired'].map((c) => opt(c, tx(c as TKey), c === (a?.status ?? 'active')))),
     notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
   };
+  const photo = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' }) as HTMLInputElement;
+  let dropPhoto = false;
+  const dropBtn = a?.photo_path ? h('button', { type: 'button', class: 'btn sm', onclick: () => { dropPhoto = true; dropBtn!.replaceWith(h('span', { class: 'xs mut' }, tx('photoRemove') + ' ✓')); } }, tx('photoRemove')) : null;
   const extra = g.fields.map((gf) => [gf, inputFor(gf, a?.details?.[gf.key])] as const);
   if (!a) {
     const suggest = async () => {
@@ -318,6 +326,7 @@ function editAsset(a?: Asset) {
       field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd), field(tx('status'), f.status)),
     extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
     extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
+    h('div', { class: 'fg' }, field(tx('photo'), h('div', { class: 'row' }, photo, dropBtn), { full: true, help: tx('photoHelp') })),
     h('div', { class: 'fg' }, field(tx('notes'), f.notes, { full: true })),
   ] as Node[], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
     const p: Record<string, unknown> = { id: a?.id ?? '', group_id: g.id };
@@ -326,9 +335,33 @@ function editAsset(a?: Asset) {
     const details: Record<string, unknown> = {};
     for (const [gf, el] of extra) if (el.value !== '') details[gf.key] = gf.kind === 'number' ? Number(el.value) : el.value.trim();
     p.details = details;
-    await rpc('asset_save', { p });
+    const saved = await rpc<{ id: string }>('asset_save', { p });
+    const file = photo.files?.[0];
+    if (file) {
+      // a smaller JPEG keeps the picture quick to open on phones during counts
+      const blob = await shrinkPhoto(file).catch(() => null);
+      if (!blob) { toast(tx('badPic'), 'err'); return; }
+      const path = `${g.id}/${saved.id}-${Date.now()}.jpg`;
+      const { error } = await sb.storage.from('asset-photos').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) { toast(errText(error), 'err'); return; }
+      await rpc('asset_set_photo', { p_asset: saved.id, p_path: path });
+      if (a?.photo_path) void sb.storage.from('asset-photos').remove([a.photo_path]);
+    } else if (dropPhoto && a?.photo_path) {
+      await rpc('asset_set_photo', { p_asset: a.id, p_path: null });
+      void sb.storage.from('asset-photos').remove([a.photo_path]);
+    }
     close(); toast(tx('saved')); await refresh();
   });
+}
+
+/** Shrinks a photo to at most 1280 pixels on its longer side, as a JPEG. */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise<Blob>((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('no picture'))), 'image/jpeg', 0.82));
 }
 
 function handOver(a: Asset) {
@@ -438,7 +471,9 @@ async function openCount(c: Count) {
       const l = lines.get(a.id);
       return h('li', { class: l ? 'cline done' : 'cline' },
         h('div', { class: 'grow' }, h('div', null, h('span', { class: 'ref' }, a.code), ' ', aname(a)),
-          h('div', { class: 'xs mut' }, l ? `${l.found ? tx('found') : tx('missing')}${l.condition ? ' · ' + l.condition : ''} · ${l.by_name}` : [a.location, a.assigned_name].filter(Boolean).join(' · '))),
+          h('div', { class: 'xs mut' }, l ? `${l.found ? tx('found') : tx('missing')}${l.condition ? ' · ' + l.condition : ''} · ${l.by_name}` : [a.location, a.assigned_name].filter(Boolean).join(' · ')),
+          l?.note ? h('div', { class: 'xs' }, l.note) : null),
+        l?.wrong_location ? h('span', { class: 'pill amb' }, tx('wrongLoc')) : null,
         open ? h('button', { class: `btn sm ${l?.found ? 'p' : ''}`, onclick: () => mark(a.code, true) }, tx('mark')) : null,
         open ? h('button', { class: `btn sm ${l && !l.found ? 'd' : ''}`, onclick: () => mark(a.code, false) }, tx('markMissing')) : null);
     }));
