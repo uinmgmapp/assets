@@ -79,7 +79,18 @@ async function start() {
   if (!me.employee) { notice(root, tx('title'), t('notLinked'), h('button', { class: 'go', onclick: signOut }, t('signOut'))); return; }
   await loadAll();
   if (!groups.some((g) => g.my_role)) tab = 'mine';
+  // Search opens an asset with #open=<id>
+  const oid = /^#open=([0-9a-f-]{36})$/.exec(location.hash)?.[1];
+  let oa: Asset | undefined;
+  if (oid) {
+    const { data } = await sb.from('assets').select('*').eq('id', oid).maybeSingle();
+    const a = data as Asset | null;
+    if (a && groups.some((g) => g.id === a.group_id)) { if (gid !== a.group_id) { gid = a.group_id as string; await loadGroup(); } tab = 'register'; oa = assets.find((x) => x.id === a.id) ?? a; }
+    else if (a) { tab = 'mine'; oa = a; }
+    history.replaceState(null, '', '#' + tab);
+  }
   render();
+  if (oa) showAsset(oa);
 }
 
 async function loadAll() {
