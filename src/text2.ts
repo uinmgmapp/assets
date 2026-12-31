@@ -59,7 +59,7 @@ const en = {
   general: 'General', alerts: 'Alerts', warrantyDays: 'Warn this many days before a warranty ends', licDays: 'Warn this many days before a license expires',
   renewDays: 'Warn this many days before a license renews', kitAuto: 'Remind us about new staff', kitAutoHelp: 'New staff join a list in Pre-defined kits, where someone gives the default kit in one click.',
   defCurrency: 'Default currency', appOwner: 'Which app keeps shared data', o_assets: 'Assets', o_facility: 'Facility', o_hr: 'HR', o_admin: 'Admin',
-  o_suppliers: 'Suppliers', o_procurement: 'Procurement', o_teams: 'Facility and IT',
+  o_suppliers: 'Suppliers', o_procurement: 'Procurement', o_teams: 'Facility and IT', o_it: 'IT', o_none: 'No app yet', o_typed: 'Typed link', o_documents: 'Document Center',
   w_sites: 'Sites and locations', w_units: 'Departments', w_people: 'People', w_suppliers: 'Suppliers', w_purchase: 'Order details', w_stock: 'Office supplies stock', w_pm: 'Planned maintenance',
 };
 type Dict = typeof en;
@@ -112,7 +112,7 @@ const th: Dict = {
   general: 'ทั่วไป', alerts: 'การแจ้งเตือน', warrantyDays: 'เตือนก่อนประกันหมดกี่วัน', licDays: 'เตือนก่อนไลเซนส์หมดอายุกี่วัน',
   renewDays: 'เตือนก่อนไลเซนส์ต่ออายุกี่วัน', kitAuto: 'เตือนเรื่องพนักงานใหม่', kitAutoHelp: 'พนักงานใหม่จะอยู่ในรายชื่อที่ชุดอุปกรณ์สำเร็จรูป ให้ผู้ดูแลมอบชุดเริ่มต้นได้ในคลิกเดียว',
   defCurrency: 'สกุลเงินเริ่มต้น', appOwner: 'แอปที่เก็บข้อมูลร่วม', o_assets: 'ทรัพย์สิน', o_facility: 'อาคารสถานที่', o_hr: 'บุคคล (HR)', o_admin: 'ผู้ดูแลระบบ',
-  o_suppliers: 'ผู้ขาย', o_procurement: 'จัดซื้อ', o_teams: 'อาคารสถานที่และไอที',
+  o_suppliers: 'ผู้ขาย', o_procurement: 'จัดซื้อ', o_teams: 'อาคารสถานที่และไอที', o_it: 'ไอที', o_none: 'ยังไม่มีแอป', o_typed: 'พิมพ์ลิงก์', o_documents: 'ศูนย์เอกสาร',
   w_sites: 'สถานที่และตำแหน่ง', w_units: 'หน่วยงาน', w_people: 'บุคคล', w_suppliers: 'ผู้ขาย', w_purchase: 'ข้อมูลการสั่งซื้อ', w_stock: 'สต็อกวัสดุสำนักงาน', w_pm: 'การบำรุงรักษาตามแผน',
 };
 export type T2 = keyof Dict;

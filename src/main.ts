@@ -2,7 +2,7 @@ import './shared/fonts';
 import './shared/styles.css';
 import './app.css';
 import QRCode from 'qrcode';
-import { sb, whoami, errText, type Whoami, can } from './shared/supabase';
+import { sb, whoami, errText, type Whoami, can, owners } from './shared/supabase';
 import { requireSession, ensureMfa, signOut, notice } from './shared/auth';
 import { h, mount, toast, fmtDate, fmtDateTime } from './shared/ui';
 import { t, lang } from './shared/i18n';
@@ -816,13 +816,25 @@ function handoverSettings() {
   const url = h('input', { type: 'url', value: H.policy_url ?? '', placeholder: 'https://' });
   const st = h('textarea', { rows: 3, required: true }, H.statement ?? '');
   const stTh = h('textarea', { rows: 3 }, H.statement_th ?? '');
+  // while Document Center is on, the policy is picked from its registered documents
+  const pick = h('div', { class: 'fl full' });
+  void owners().then(async (o) => {
+    if (o.documents !== 'documents') return;
+    const { data } = await sb.rpc('dc_library');
+    const docs = ((data ?? []) as { id: string; no: string; title: string; title_th: string | null }[]);
+    const base = new URL('../documents/', location.href).href;
+    const cur = /#open=([0-9a-f-]{36})$/.exec(H.policy_url ?? '')?.[1];
+    const sel = h('select', { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; url.value = v ? `${base}#open=${v}` : ''; } },
+      opt('', t2('none'), !cur), docs.map((d) => opt(d.id, `${d.no} · ${lang === 'th' && d.title_th ? d.title_th : d.title}`, d.id === cur)));
+    pick.append(h('label', null, lang === 'th' ? 'เอกสารนโยบายจากศูนย์เอกสาร' : 'Policy from Document Center'), sel);
+  });
   return card(tx('hoRules'), h('form', { onsubmit: async (e: Event) => {
     e.preventDefault();
     const r = await rpc<Settings>('assets_settings_save', { p_key: 'assets.handover', p_value: { on: on.value === 'true', days: Number(days.value),
       policy_url: url.value.trim(), statement: st.value.trim(), statement_th: stTh.value.trim() } });
     cfg = r; toast(tx('saved'));
   } },
-    h('div', { class: 'fg' }, field(tx('hoAsk'), on), field(tx('hoDays'), days), field(tx('policyLink'), url, { full: true }),
+    h('div', { class: 'fg' }, field(tx('hoAsk'), on), field(tx('hoDays'), days), pick, field(tx('policyLink'), url, { full: true }),
       field(tx('statement'), st, { full: true }), field(tx('statementTh'), stTh, { full: true })),
     h('div', { class: 'mut sm' }, tx('hoHelp')),
     h('button', { type: 'submit', class: 'btn p' }, tx('save'))));

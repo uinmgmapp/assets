@@ -5,6 +5,8 @@ import { h, toast } from './shared/ui';
 import { lang } from './shared/i18n';
 import { sheet, field, card } from './shared/shell';
 import { t2, t2s, type T2 } from './text2';
+import { suppliersBasicView } from './shared/suppliers';
+import { type OwnerKey } from './shared/supabase';
 import { type Ctx, rpc, opt, nm, segTabs, refsOf, refName, ownerNote, type Ref2, type Model } from './ctx';
 
 let sub = 'models';
@@ -25,9 +27,8 @@ const used = (r: { used: number }) => (r.used ? h('span', { class: 'xs mut' }, `
 const offPill = (r: { active: boolean }) => (r.active ? null : h('span', { class: 'pill', style: 'margin-left:6px' }, t2('inactive')));
 
 function refPart(c: Ctx, kind: string, canEdit: boolean) {
-  if (kind === 'supplier' && c.meta.owners.suppliers !== 'assets') {
-    return [ownerNote(c, 'suppliers'), card(t2('suppliers'), h('ul', { class: 'list' }, c.meta.suppliers.map((s) => h('li', null, s.code ? h('span', { class: 'ref' }, s.code) : null, h('span', { class: 'grow' }, s.name)))))];
-  }
+  // suppliers live in one shared list; Assets edits it only while neither Suppliers nor Procurement is on
+  if (kind === 'supplier') return [suppliersBasicView({ owners: c.meta.owners as unknown as Record<OwnerKey, string>, app: 'assets', canEdit, root: document.getElementById('app')! })];
   const rows = refsOf(c, kind);
   const desc = (r: Ref2) => kind === 'status' ? t2s('t_' + String(r.extra?.type ?? '')) : kind === 'category' ? t2s('f_' + String(r.extra?.for ?? ''))
     : kind === 'supplier' ? [r.extra?.contact, r.extra?.phone, r.extra?.email].filter(Boolean).join(' · ') : '';
