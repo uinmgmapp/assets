@@ -2,7 +2,7 @@ import './shared/fonts';
 import './shared/styles.css';
 import './app.css';
 import QRCode from 'qrcode';
-import { sb, whoami, errText, type Whoami } from './shared/supabase';
+import { sb, whoami, errText, type Whoami, can } from './shared/supabase';
 import { requireSession, ensureMfa, signOut, notice } from './shared/auth';
 import { h, mount, toast, fmtDate, fmtDateTime } from './shared/ui';
 import { t, lang } from './shared/i18n';
@@ -56,6 +56,10 @@ let cfg: Settings = { classes: [], handover: {}, label: {} };
 const grp = () => groups.find((g) => g.id === gid);
 const isManager = () => grp()?.my_role === 'manager';
 const isAdmin = () => Boolean(me.access.admin);
+// Admin > Users Management > Roles & rights (Admin has every right)
+const may = (r: string) => isAdmin() || can(me, 'assets', r);
+// asset counts are a Standard feature: the Free plan leaves them out
+const countsOn = () => !me.plan_off?.includes('assets.counts');
 const gname = (g: Group) => (lang === 'th' && g.name_th ? g.name_th : g.name);
 const aname = (a: { name: string; name_th?: string | null }) => (lang === 'th' && a.name_th ? a.name_th : a.name);
 const flabel = (f: GField) => (lang === 'th' && f.label_th ? f.label_th : f.label);
@@ -78,7 +82,7 @@ async function start() {
   try { me = await whoami(); } catch (e) { notice(root, tx('title'), errText(e)); return; }
   if (!me.employee) { notice(root, tx('title'), t('notLinked'), h('button', { class: 'go', onclick: signOut }, t('signOut'))); return; }
   await loadAll();
-  if (!groups.some((g) => g.my_role)) tab = 'mine';
+  if (!groups.some((g) => g.my_role)) tab = may('groups.edit') ? 'register' : 'mine';
   // Search opens an asset with #open=<id>
   const oid = /^#open=([0-9a-f-]{36})$/.exec(location.hash)?.[1];
   let oa: Asset | undefined;
@@ -134,14 +138,16 @@ async function loadGroup() {
 // ---------- layout ----------
 function render() {
   const g = grp();
-  const tabs = TABS.filter((k) => (k === 'team' ? isAdmin() : k === 'mine' ? true : k === 'settings' ? isManager() || isAdmin() : Boolean(g)));
+  // Inventory is there once Assets is on, for people who may set up groups, even before the first group exists (user 12-31)
+  const tabs = TABS.filter((k) => (k === 'team' ? may('groups.edit') : k === 'mine' ? true : k === 'settings' ? isManager() || may('settings')
+    : k === 'register' ? Boolean(g) || may('groups.edit') : k === 'counts' ? Boolean(g) && countsOn() : Boolean(g)));
   const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
 
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
-  if (tab === 'team' && isAdmin()) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
+  if (tab === 'team' && may('groups.edit')) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
   const pending = toMe.length;
   const view = shell({
     root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
@@ -188,13 +194,16 @@ async function fillDashboard(box: HTMLElement) {
         k(live.filter((x) => !x.assigned_to).length, tx('inStock')), k(live.filter((x) => x.status === 'out_of_service').length, tx('out_of_service'), 'amb'),
         k(hw, tx('pendingN'), hw ? 'amb' : ''), k(cnt, tx('openCounts'), cnt ? 'amb' : ''), k(key, tx('inEgrc'))),
         { acts: [h('button', { class: 'btn sm', onclick: async () => { gid = g.id; tab = 'register'; history.replaceState(null, '', '#register'); await loadGroup(); render(); } }, tx('register'))] });
-    }) : h('div', { class: 'banner info' }, tx('noAccess')),
+    }) : h('div', { class: 'banner info' }, may('groups.edit') ? tx('noGroups') : tx('noAccess')),
     card(tx('yourAssets'), h('div', { class: 'kpis' }, k(mine.length, tx('yourAssets')), k(toMe.length, tx('toYou'), toMe.length ? 'amb' : ''))));
 }
 
 // ---------- register ----------
 function registerView() {
-  const g = grp()!;
+  const g0 = grp();
+  if (!g0) return card(tx('register'), h('div', { class: 'empty' }, h('p', null, may('groups.edit') ? tx('noGroups') : tx('noGroupsAsk')),
+    may('groups.edit') ? h('button', { class: 'btn p', onclick: () => { tab = 'team'; history.replaceState(null, '', '#team'); render(); editGroup(); } }, '+ ' + tx('newGroup')) : null));
+  const g = g0;
   const q = filt.q.toLowerCase();
   const list = assets.filter((a) =>
     (!q || [a.code, a.name, a.name_th, a.serial_no, a.accounting_no, a.assigned_name, a.model].some((v) => v && v.toLowerCase().includes(q)))
@@ -638,7 +647,7 @@ function settingsView() {
   const g = grp();
   const out: Node[] = [];
   if (g && isManager()) out.push(groupSettings(g));
-  if (isAdmin()) out.push(handoverSettings(), labelSettings(), classSettings());
+  if (may('settings')) out.push(handoverSettings(), labelSettings(), classSettings());
   return out;
 }
 
