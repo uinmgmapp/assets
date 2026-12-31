@@ -709,11 +709,35 @@ function editGroup(g?: Group) {
   const { close } = sheet(g ? `${t2('edit')} · ${g.code}` : t2('newInv'), [
     h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th)),
     h('div', { class: 'mut sm' }, t2('invHelp')),
-  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+  ], [...(g ? [h('button', { type: 'button', class: 'btn d', onclick: () => { close(); deleteGroup(g); } }, t2('delete'))] : []),
+    h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
     try {
       await rpc('admin_save_asset_group', { p: { id: g?.id ?? '', code: code.value, name: name.value, name_th: name_th.value, active: active.value === 'true', fields: g?.fields ?? [] } });
     } catch { return; }
     close(); toast(tx('saved')); await loadAll(); render();
+  });
+}
+
+/** Delete an inventory. The server refuses while it still holds assets (retired ones too), counts, items, licenses or files. */
+function deleteGroup(g: Group) {
+  const th = lang === 'th';
+  const msg = h('div', { class: 'sm' });
+  const { close } = sheet(`${t2('delete')} · ${g.code}`, [
+    h('p', null, th ? `ลบคลังทรัพย์สิน ${g.code} · ${gname(g)} ใช่ไหม รายชื่อผู้ดูแลจะถูกลบไปด้วย ลบได้เฉพาะคลังที่ยังไม่มีข้อมูล และกู้คืนไม่ได้`
+      : `Delete the inventory ${g.code} · ${gname(g)}? Its list of people goes with it. Only an inventory with nothing in it can be deleted, and this can't be undone.`), msg,
+  ], [h('button', { type: 'submit', class: 'btn d' }, t2('delete'))], async () => {
+    if (!(await ensureMfa(root, render))) return;
+    let r: { ok: boolean; assets?: number; counts?: number; items?: number; licenses?: number; files?: number };
+    try { r = await rpc('admin_delete_asset_group', { p_id: g.id }); } catch { return; }
+    if (!r.ok) {
+      const parts = ([['assets', 'ทรัพย์สิน', 'assets'], ['items', 'อุปกรณ์เสริมและวัสดุ', 'accessories, components or consumables'], ['licenses', 'ไลเซนส์', 'licenses'],
+        ['counts', 'การตรวจนับ', 'counts'], ['files', 'ไฟล์', 'files']] as const).filter(([k]) => (r[k] ?? 0) > 0).map(([k, t, e]) => `${r[k]} ${th ? t : e}`);
+      msg.className = 'banner bad';
+      msg.textContent = th ? `ยังลบไม่ได้ เพราะคลังนี้ยังมี ${parts.join(', ')} ย้ายออกหรือเปลี่ยนสถานะเป็น "ปลดระวาง" แทน`
+        : `This inventory still holds ${parts.join(', ')}, so it can't be deleted. Move them out first, or set the inventory to Retired instead.`;
+      return;
+    }
+    close(); toast(th ? 'ลบแล้ว' : 'Deleted'); if (gid === g.id) gid = ''; await loadAll(); render();
   });
 }
 
