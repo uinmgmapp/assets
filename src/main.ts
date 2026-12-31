@@ -12,6 +12,16 @@ import { icon } from './shared/icons';
 import { tx, type TKey } from './text';
 import { scanQr } from './shared/qrscan';
 import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, type TagDesign } from './tags';
+import { t2, t2s } from './text2';
+import { type Ctx, type Meta } from './ctx';
+import { openAssetDetail, checkoutForm, deployable, isOut, statusPillFor } from './detail';
+import { dashView } from './dash';
+import { itemsView } from './items';
+import { licensesView } from './licenses';
+import { maintView } from './maint';
+import { kitsView } from './kits';
+import { peopleView } from './people';
+import { refdataView } from './refdata';
 
 // ---------- types ----------
 type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
@@ -26,6 +36,9 @@ type Asset = {
   notes: string | null; updated_at: string; group_id: string; group_code: string; group_name: string; asset_type: string | null;
   unit_id: string | null; unit_name: string | null; responsible_id: string | null; responsible_name: string | null;
   assigned_to: string | null; assigned_name: string | null; details: Record<string, unknown>; holds_pd: boolean; accounting_no: string | null;
+  model_id?: string | null; model_name?: string | null; model_no?: string | null; status_id?: string | null; status_name?: string | null; status_name_th?: string | null;
+  status_type?: string | null; status_color?: string | null; supplier_id?: string | null; order_no?: string | null; purchase_cost?: number | null; currency?: string | null;
+  purchase_date?: string | null; warranty_months?: number | null; parent_id?: string | null; parent_code?: string | null; intake_id?: string | null;
 };
 type Handover = { id: string; asset_id: string; asset_code: string; asset_name: string; from_id: string | null; from_name: string | null;
   to_id: string; to_name: string; note: string | null; by_name: string; created_at: string; status: string; response: string | null;
@@ -37,8 +50,12 @@ type Person = { id: string; full_name: string; email: string; unit_name: string 
 type Member = { group_id: string; employee_id: string; full_name: string; email: string; role: string };
 type Ref = { id: string; code: string; name: string };
 
-const TABS = ['dashboard', 'register', 'handovers', 'counts', 'mine', 'settings', 'team'] as const;
-const SIDE: readonly string[] = ['dashboard', 'mine']; // opened from the left menu, not the tab bar
+const TABS = ['dashboard', 'register', 'maintenance', 'accessories', 'licenses', 'components', 'consumables', 'kits', 'people', 'handovers', 'counts',
+  'refdata', 'settings', 'team', 'mine'] as const;
+const SIDE: readonly string[] = ['mine']; // opened from the left menu, not the tab bar
+const NEW_TABS: readonly string[] = ['dashboard', 'register', 'maintenance', 'accessories', 'licenses', 'components', 'consumables', 'kits', 'people', 'refdata'];
+const TAB_ICON: Record<string, string> = { maintenance: 'wrench', accessories: 'gift', licenses: 'idcard', components: 'gear', consumables: 'bag', kits: 'briefcase', refdata: 'list' };
+const tabLabel = (k: string) => (k === 'team' ? tx('team') : NEW_TABS.includes(k) ? t2s(k) : tx(k as TKey));
 type Tab = typeof TABS[number];
 
 const root = document.getElementById('app')!;
@@ -52,6 +69,8 @@ let assets: Asset[] = [], handovers: Handover[] = [], counts: Count[] = [], mine
 let sites: Ref[] = [], units: Ref[] = [], people: Person[] = [], members: Member[] = [];
 let filt = { q: '', site: '', type: '', status: 'live' };
 let cfg: Settings = { classes: [], handover: {}, label: {} };
+let meta: Meta = { owners: { sites: 'assets', units: 'assets', people: 'admin', suppliers: 'assets', purchase: 'assets', stock: 'assets', pm: 'assets' }, refs: [], models: [], suppliers: [],
+  settings: { currency: 'THB', alerts: { warranty_days: 30, license_days: 30, renew_days: 30 }, kit_auto: false } };
 
 const grp = () => groups.find((g) => g.id === gid);
 const isManager = () => grp()?.my_role === 'manager';
@@ -94,7 +113,7 @@ async function start() {
     history.replaceState(null, '', '#' + tab);
   }
   render();
-  if (oa) showAsset(oa);
+  if (oa) ctx().openAsset(oa.id);
 }
 
 async function loadAll() {
@@ -108,6 +127,7 @@ async function loadAll() {
     sb.rpc('assets_settings'),
   ]);
   if (st.data) cfg = st.data as Settings;
+  await loadMeta();
   groups = ((g.data ?? []) as Group[]).filter((x) => x.my_role);
   sites = (s.data ?? []) as Ref[]; units = (u.data ?? []) as Ref[];
   mine = (m.data ?? []) as Asset[]; toMe = (tm.data ?? []) as Handover[];
@@ -117,6 +137,30 @@ async function loadAll() {
     const { data } = await sb.rpc('asset_people');
     people = (data ?? []) as Person[];
   }
+}
+
+async function loadMeta() {
+  const { data } = await sb.rpc('inv_meta');
+  if (data) meta = data as Meta;
+}
+
+/** What the revised screens (dashboard, items, licenses, maintenance, kits, people, reference data) need from here. */
+function ctx(): Ctx {
+  return {
+    me, groups, people, sites, units, meta, may,
+    refresh, reloadMeta: loadMeta, rerender: render,
+    extras: (a: Asset) => {
+      const mgr = groups.find((x) => x.id === a.group_id)?.my_role === 'manager';
+      const pic = photoBlock(a.photo_path ?? null, aname(a), mgr && a.status !== 'retired' ? {
+        change: async (f) => { await savePhoto(a, f); },
+        remove: async () => { await rpc('asset_set_photo', { p_asset: a.id, p_path: null }); void sb.storage.from('asset-photos').remove([a.photo_path!]); },
+      } : null, async () => { toast(tx('saved')); await refresh(); });
+      return [pic, h('div', { class: 'row', style: 'margin:6px 0' }, tagPair(a), h('button', { type: 'button', class: 'btn sm', onclick: () => printLabels([a]) }, tx('print')))];
+    },
+    openAsset: (id: string) => void openAssetDetail(ctx(), id, (s) => tx(s as TKey) ?? s),
+    editAsset: (id?: string) => { const a = id ? assets.find((x) => x.id === id) : undefined; if (id && !a) { void (async () => {
+      const { data } = await sb.from('assets').select('*').eq('id', id).maybeSingle(); if (data) editAsset(data as Asset); })(); } else editAsset(a); },
+  };
 }
 
 async function loadGroup() {
@@ -139,12 +183,16 @@ async function loadGroup() {
 function render() {
   const g = grp();
   // Inventory is there once Assets is on, for people who may set up groups, even before the first group exists (user 12-31)
+  const anyGroup = groups.length > 0, anyMgr = groups.some((x) => x.my_role === 'manager');
   const tabs = TABS.filter((k) => (k === 'team' ? may('groups.edit') : k === 'mine' ? true : k === 'settings' ? isManager() || may('settings')
-    : k === 'register' ? Boolean(g) || may('groups.edit') : k === 'counts' ? Boolean(g) && countsOn() : Boolean(g)));
+    : k === 'register' ? Boolean(g) || may('groups.edit') : k === 'counts' ? Boolean(g) && countsOn() : k === 'handovers' ? Boolean(g)
+    : k === 'people' ? may('people.view') || may('inventory.view') || anyMgr
+    : k === 'kits' ? anyGroup || may('kits.edit') : k === 'refdata' ? anyGroup || may('refdata.edit') : anyGroup));
   const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
   if (tab === 'register' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => editAsset() }, '+ ' + tx('add')));
+  const groupTab = tab === 'register' || tab === 'handovers' || tab === 'counts' || tab === 'settings';
 
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
   if (tab === 'team' && may('groups.edit')) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
@@ -153,14 +201,21 @@ function render() {
     root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
     brand: tx('title'), groups: navGroups(me, '../', { dash: { href: undefined, onclick: () => goTab(tabs.includes('dashboard') ? 'dashboard' : 'mine') },
       work: { href: undefined, onclick: () => goTab('mine'), count: pending || undefined } }),
-    title: tx(tab), crumb: tx('title') + (g && !SIDE.includes(tab) && tab !== 'team' ? ' · ' + gname(g) : ''),
+    title: tabLabel(tab), crumb: tx('title') + (g && groupTab ? ' · ' + gname(g) : ''),
     user: me.employee?.email ?? '', acts, onLang: render, tab,
-    tabs: tabs.filter((k) => !SIDE.includes(k)).map((k) => ({ key: k, label: tx(k), onclick: () => goTab(k) })),
+    tabs: tabs.filter((k) => !SIDE.includes(k)).map((k) => ({ key: k, label: tabLabel(k), icon: TAB_ICON[k], onclick: () => goTab(k) })),
   });
-  const sw = groups.length > 1 && !SIDE.includes(tab) && tab !== 'team'
-    ? h('div', { class: 'gsw' }, groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
+  const sw = groups.length > 1 && groupTab
+    ? h('div', { class: 'gsw' }, h('span', { class: 'xs mut' }, t2('inventory') + ':'), groups.map((x) => h('button', { class: `btn sm ${x.id === gid ? 'p' : ''}`, onclick: async () => { gid = x.id; await loadGroup(); render(); } }, gname(x))))
     : null;
-  mount(view, sw, tab === 'dashboard' ? dashboardView() : tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
+  const c = ctx();
+  const go = (k: string) => goTab(k as Tab);
+  mount(view, sw, tab === 'dashboard' ? dashView(c, go, toMe.length ? h('div', { class: 'banner warn row' }, h('span', { class: 'grow' }, `${tx('toYou')} (${toMe.length})`),
+      h('button', { class: 'btn sm', onclick: () => goTab('mine') }, tx('mine'))) : null, (s) => tx(s as TKey) ?? s)
+    : tab === 'maintenance' ? maintView(c) : tab === 'accessories' ? itemsView(c, 'accessory') : tab === 'components' ? itemsView(c, 'component')
+    : tab === 'consumables' ? itemsView(c, 'consumable') : tab === 'licenses' ? licensesView(c) : tab === 'kits' ? kitsView(c) : tab === 'people' ? peopleView(c)
+    : tab === 'refdata' ? refdataView(c)
+    : tab === 'register' ? registerView() : tab === 'handovers' ? handoversView() : tab === 'counts' ? countsView()
     : tab === 'mine' ? mineView() : tab === 'settings' ? settingsView() : teamView());
 }
 
@@ -230,13 +285,20 @@ function registerView() {
       sel('type', tx('allTypes'), [...new Set(assets.map((a) => a.asset_type).filter(Boolean) as string[])].sort().map((x) => [x, x])),
       sel('status', tx('allStatus'), [['live', `${tx('active')} + ${tx('out_of_service')}`], ['active', tx('active')], ['out_of_service', tx('out_of_service')], ['retired', tx('retired')]])),
     card(`${gname(g)} (${list.length})`, list.length ? h('div', { class: 'tw' }, h('table', { class: 't' },
-      h('thead', null, h('tr', null, [tx('code'), tx('name'), tx('site'), tx('holder'), tx('status')].map((x) => h('th', null, x)))),
-      h('tbody', null, list.map((a) => h('tr', { class: 'r', onclick: () => showAsset(a) },
-        h('td', null, h('span', { class: 'ref' }, a.code)),
-        h('td', null, h('div', null, aname(a)), h('div', { class: 'mut xs' }, [a.asset_type, a.make, a.model, a.serial_no].filter(Boolean).join(' · '))),
-        h('td', { class: 'sm' }, [a.site_name, a.location].filter(Boolean).join(' · ')),
-        h('td', { class: 'sm' }, a.assigned_name ?? h('span', { class: 'mut' }, tx('inStock'))),
-        h('td', null, statusPill(a.status), toEgrc(a) ? [' ', h('span', { class: 'pill blu' }, tx('inEgrc'))] : null)))))) : h('div', { class: 'empty' }, tx('nothing')), {
+      h('thead', null, h('tr', null, [tx('name'), tx('assetTag'), t2('model'), tx('status'), tx('holder'), ''].map((x) => h('th', null, x)))),
+      h('tbody', null, list.map((a) => {
+        const canOut = g.my_role === 'manager' || (g.my_role === 'staff' && may('checkout'));
+        const waiting = handovers.some((x) => x.asset_id === a.id && x.status === 'pending');
+        return h('tr', { class: 'r', onclick: (e: Event) => { if ((e.target as HTMLElement).closest('button')) return; ctx().openAsset(a.id); } },
+          h('td', null, h('div', null, aname(a)), h('div', { class: 'mut xs' }, [a.serial_no, a.site_name, a.location].filter(Boolean).join(' · '))),
+          h('td', null, h('span', { class: 'ref' }, a.code)),
+          h('td', { class: 'sm' }, [a.model_name, a.model_no].filter(Boolean).join(' · ') || [a.make, a.model].filter(Boolean).join(' ')),
+          h('td', null, statusPillFor(a, (x) => tx(x as TKey) ?? x), toEgrc(a) ? [' ', h('span', { class: 'pill blu' }, tx('inEgrc'))] : null),
+          h('td', { class: 'sm' }, a.assigned_name ?? (a.parent_code ? `${t2('sitsIn')} ${a.parent_code}` : waiting ? h('span', { class: 'pill amb' }, tx('waiting')) : h('span', { class: 'mut' }, tx('inStock')))),
+          h('td', null, !canOut ? null : isOut(a) || waiting
+            ? h('button', { class: 'btn sm', onclick: async () => { await rpc('asset_return', { p_asset: a.id, p_note: null }); toast(tx('saved')); await refresh(); } }, t2('checkin'))
+            : deployable(a) ? h('button', { class: 'btn sm p', onclick: () => checkoutForm(ctx(), a, () => void refresh()) }, t2('checkout')) : null));
+      })))) : h('div', { class: 'empty' }, tx('nothing')), {
       flush: true, acts: list.length ? [h('button', { class: 'btn sm', onclick: () => printLabels(list) }, `${tx('printAll')} (${list.length})`)] : [],
     }),
   ];
@@ -329,7 +391,26 @@ function editAsset(a?: Asset) {
     holds_pd: h('select', null, opt('false', tx('no'), !a?.holds_pd), opt('true', tx('yes'), Boolean(a?.holds_pd))),
     status: h('select', null, ['active', 'out_of_service', 'retired'].map((c) => opt(c, tx(c as TKey), c === (a?.status ?? 'active')))),
     notes: h('textarea', { rows: 2 }, a?.notes ?? ''),
+    model_id: h('select', null, opt('', t2('none'), !a?.model_id), meta.models.filter((m) => m.active || m.id === a?.model_id).map((m) => opt(m.id, [m.name, m.model_no].filter(Boolean).join(' · '), m.id === a?.model_id))),
+    status_id: h('select', null, opt('', '—', !a?.status_id), meta.refs.filter((r) => r.kind === 'status' && (r.active || r.id === a?.status_id))
+      .map((r) => opt(r.id, `${lang === 'th' && r.name_th ? r.name_th : r.name} (${t2s('t_' + String(r.extra?.type))})`, r.id === a?.status_id))),
+    supplier_id: h('select', null, opt('', t2('none'), !a?.supplier_id), meta.suppliers.map((x) => opt(x.id, x.code ? `${x.code} · ${x.name}` : x.name, x.id === a?.supplier_id))),
+    order_no: h('input', { value: a?.order_no ?? '' }),
+    purchase_cost: h('input', { type: 'number', step: '0.01', min: '0', value: a?.purchase_cost ?? '' }),
+    currency: h('input', { maxlength: '3', value: a?.currency ?? meta.settings.currency }),
+    purchase_date: h('input', { type: 'date', value: a?.purchase_date ?? '' }),
+    warranty_months: h('input', { type: 'number', min: '0', max: '600', value: a?.warranty_months ?? '' }),
+    intake_id: h('select', null, opt('', t2('noPurchase'), !a?.intake_id), a?.intake_id ? opt(a.intake_id, `${a.order_no ?? ''} (${t2('fromProc')})`, true) : null),
   };
+  // a status label, when chosen, decides in use / out of service / retired
+  if (!a && !f.status_id.value) { const ready = meta.refs.find((r) => r.kind === 'status' && r.active && r.extra?.type === 'deployable'); if (ready) f.status_id.value = ready.id; }
+  const orderBits = [f.supplier_id, f.order_no, f.purchase_cost, f.currency, f.purchase_date];
+  const lockOrder = () => { const on = Boolean(f.intake_id.value); for (const el of orderBits) el.disabled = on; };
+  if (meta.owners.purchase === 'procurement') void sb.rpc('inv_intake_open').then(({ data }) => {
+    for (const i of (data ?? []) as { id: string; order_ref: string; description: string; supplier: string | null; qty: number; registered: number }[])
+      if (i.id !== a?.intake_id) f.intake_id.append(opt(i.id, `${i.order_ref} · ${i.description} (${i.registered}/${i.qty})${i.supplier ? ' · ' + i.supplier : ''}`));
+  });
+  f.intake_id.addEventListener('change', lockOrder); lockOrder();
   // the picture waits for Save here, so a new asset can have one too
   let newPhoto: File | null = null, dropPhoto = false;
   const pic = photoBlock(a?.photo_path ?? null, a ? aname(a) : '', {
@@ -348,8 +429,15 @@ function editAsset(a?: Asset) {
     pic,
     h('div', { class: 'fg' }, field(tx('code'), f.code), field(tx('type'), f.asset_type), field(tx('name'), f.name), field(tx('nameTh'), f.name_th),
       field(tx('site'), f.site_id), field(tx('location'), f.location), field(tx('unit'), f.unit_id), field(tx('responsible'), f.responsible_id),
-      field(tx('make'), f.make), field(tx('model'), f.model), field(tx('serial'), f.serial_no), field(tx('accNo'), f.accounting_no, { help: tx('accHelp') }), field(tx('installed'), f.installed_on),
-      field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd), field(tx('status'), f.status)),
+      field(t2('model'), f.model_id), field(tx('serial'), f.serial_no), field(tx('accNo'), f.accounting_no, { help: tx('accHelp') }), field(tx('installed'), f.installed_on),
+      field(tx('criticality'), f.criticality), field(tx('holdsPd'), f.holds_pd),
+      meta.refs.some((r) => r.kind === 'status') ? field(tx('status'), f.status_id) : field(tx('status'), f.status),
+      a?.make || a?.model ? field(tx('make'), f.make) : null, a?.make || a?.model ? field(`${tx('model')} (text)`, f.model) : null),
+    h('div', { class: 'dsec' }, t2('orderInfo')),
+    h('div', { class: 'fg' },
+      meta.owners.purchase === 'procurement' ? field(t2('fromPurchase'), f.intake_id, { full: true, help: t2('fromPurchaseHelp') }) : null,
+      field(t2('supplier'), f.supplier_id), field(t2('orderNo'), f.order_no), field(t2('cost'), f.purchase_cost), field(t2('currency'), f.currency),
+      field(t2('purchaseDate'), f.purchase_date), field(t2('warrantyMonths'), f.warranty_months)),
     extra.length ? h('div', { class: 'dsec' }, tx('groupFields')) : null,
     extra.length ? h('div', { class: 'fg' }, extra.map(([gf, el]) => field(flabel(gf), el))) : null,
     h('div', { class: 'fg' }, field(tx('notes'), f.notes, { full: true })),
@@ -357,6 +445,8 @@ function editAsset(a?: Asset) {
     const p: Record<string, unknown> = { id: a?.id ?? '', group_id: g.id };
     for (const [k, el] of Object.entries(f)) p[k] = el.value.trim();
     p.holds_pd = f.holds_pd.value === 'true';
+    p.currency = String(p.currency).toUpperCase();
+    if (!f.status_id.value) delete p.status_id;
     const details: Record<string, unknown> = {};
     for (const [gf, el] of extra) if (el.value !== '') details[gf.key] = gf.kind === 'number' ? Number(el.value) : el.value.trim();
     p.details = details;
@@ -646,9 +736,40 @@ function editGroup(g?: Group) {
 function settingsView() {
   const g = grp();
   const out: Node[] = [];
+  if (may('settings')) out.push(generalSettings());
   if (g && isManager()) out.push(groupSettings(g));
   if (may('settings')) out.push(handoverSettings(), labelSettings(), classSettings());
+  out.push(ownersCard());
   return out;
+}
+
+/** Currency, alert days and the new-staff kit reminder. */
+function generalSettings() {
+  const st = meta.settings;
+  const cur = h('input', { value: st.currency, maxlength: '3', style: 'text-transform:uppercase' });
+  const w = h('input', { type: 'number', min: '0', max: '365', value: st.alerts.warranty_days });
+  const l = h('input', { type: 'number', min: '0', max: '365', value: st.alerts.license_days });
+  const r = h('input', { type: 'number', min: '0', max: '365', value: st.alerts.renew_days });
+  const kit = h('input', { type: 'checkbox', checked: Boolean(st.kit_auto) });
+  const save = async () => {
+    try {
+      await rpc('assets_settings_save', { p_key: 'assets.currency', p_value: cur.value.toUpperCase() });
+      await rpc('assets_settings_save', { p_key: 'assets.alerts', p_value: { warranty_days: Number(w.value), license_days: Number(l.value), renew_days: Number(r.value) } });
+      await rpc('assets_settings_save', { p_key: 'assets.kit_auto', p_value: kit.checked });
+    } catch { return; }
+    toast(tx('saved')); await loadMeta(); render();
+  };
+  return card(t2('general'), h('div', { class: 'fg', style: 'padding:0 14px 12px' }, field(t2('defCurrency'), cur), h('div'),
+    field(t2('warrantyDays'), w), field(t2('licDays'), l), field(t2('renewDays'), r), h('div'),
+    h('label', { class: 'row sm full' }, kit, t2('kitAuto')), h('p', { class: 'xs mut full' }, t2('kitAutoHelp'))),
+    { acts: [h('button', { class: 'btn sm p', onclick: save }, tx('save'))] });
+}
+
+/** Which app keeps each kind of shared data right now. */
+function ownersCard() {
+  const rows = (['sites', 'units', 'people', 'suppliers', 'purchase', 'stock', 'pm'] as const).map((k) =>
+    h('li', null, h('span', { class: 'grow' }, t2s('w_' + k)), h('span', { class: `pill ${meta.owners[k] === 'assets' ? 'grn' : 'blu'}` }, t2s('o_' + meta.owners[k]))));
+  return card(t2('appOwner'), h('ul', { class: 'list' }, rows));
 }
 
 function groupSettings(g: Group) {
