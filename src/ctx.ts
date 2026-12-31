@@ -23,6 +23,8 @@ export type Ctx = {
   openAsset: (id: string) => void; editAsset: (id?: string) => void;
   /** picture and asset tags for the detail view (kept in main, where the picture and tag code lives) */
   extras?: (a: any) => Node[];
+  /** Reference data > Inventories and Asset tag (group, numbering, fields and sticker code lives in main) */
+  parts?: { inventories: () => Node; assetTag: () => Node };
 };
 
 export async function rpc<T = unknown>(fn: string, args: Record<string, unknown> = {}): Promise<T> {

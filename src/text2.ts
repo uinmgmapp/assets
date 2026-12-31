@@ -49,7 +49,7 @@ const en = {
   peopleHelp: 'Who holds what across every inventory.', waiting: 'Waiting to accept', usedRecently: 'Consumables given',
   // reference data
   models: 'Models', categories: 'Categories', manufacturers: 'Manufacturers', statuses: 'Status labels', suppliers: 'Suppliers', sites: 'Sites and locations',
-  units: 'Departments', tagsFields: 'Asset tags and extra fields', tagsHelp: 'Asset tag numbering is set per inventory in Settings, and extra fields in Teams and fields.',
+  units: 'Departments', inventories: 'Inventories', assetTag: 'Asset tag', newInv: 'New inventory', invHelp: 'Each inventory is kept by a team. People who look after it are set in Teams; its numbering, types, extra fields and sticker are under Asset tag.', pickInv: 'Inventory', noInv: 'No inventory yet. Add one in Inventories.', fieldsHelp: 'Extra fields show on every asset in this inventory.', tagsFields: 'Asset tags and extra fields', tagsHelp: 'Asset tag numbering is set per inventory in Settings, and extra fields in Teams and fields.',
   ownedBy: 'Kept in the {APP} app while it is on. Shown here read-only.', for: 'Used for', meaning: 'What it means',
   t_deployable: 'Ready to give out', t_pending: 'Pending', t_undeployable: 'Cannot be used', t_archived: 'Archived',
   f_asset: 'Assets', f_accessory: 'Accessories', f_component: 'Components', f_consumable: 'Consumables', f_license: 'Licenses',
@@ -103,7 +103,7 @@ const th: Dict = {
   kitGiven: 'มอบชุดแล้ว ทรัพย์สินรอผู้รับยืนยัน', skip: 'ข้าม', kind: 'ชนิด',
   peopleHelp: 'ใครถือครองอะไรในทุกคลัง', waiting: 'รอยืนยันรับ', usedRecently: 'วัสดุสิ้นเปลืองที่มอบให้',
   models: 'รุ่น', categories: 'หมวดหมู่', manufacturers: 'ผู้ผลิต', statuses: 'ป้ายสถานะ', suppliers: 'ผู้ขาย', sites: 'สถานที่และตำแหน่ง',
-  units: 'หน่วยงาน', tagsFields: 'ป้ายทรัพย์สินและช่องข้อมูลเพิ่มเติม', tagsHelp: 'เลขป้ายทรัพย์สินตั้งค่าแยกตามคลังในหน้าตั้งค่า และช่องข้อมูลเพิ่มเติมในหน้าทีมและช่องข้อมูล',
+  units: 'หน่วยงาน', inventories: 'คลังทรัพย์สิน', assetTag: 'ป้ายทรัพย์สิน', newInv: 'คลังทรัพย์สินใหม่', invHelp: 'แต่ละคลังทรัพย์สินมีทีมดูแล ผู้ดูแลกำหนดในหน้าทีม ส่วนเลขที่ ประเภท ช่องข้อมูลเพิ่มเติม และสติกเกอร์อยู่ในแท็บป้ายทรัพย์สิน', pickInv: 'คลังทรัพย์สิน', noInv: 'ยังไม่มีคลังทรัพย์สิน เพิ่มได้ในแท็บคลังทรัพย์สิน', fieldsHelp: 'ช่องข้อมูลเพิ่มเติมจะแสดงในทรัพย์สินทุกรายการของคลังนี้', tagsFields: 'ป้ายทรัพย์สินและช่องข้อมูลเพิ่มเติม', tagsHelp: 'เลขป้ายทรัพย์สินตั้งค่าแยกตามคลังในหน้าตั้งค่า และช่องข้อมูลเพิ่มเติมในหน้าทีมและช่องข้อมูล',
   ownedBy: 'เก็บในแอป {APP} ขณะเปิดใช้ แสดงที่นี่แบบอ่านอย่างเดียว', for: 'ใช้กับ', meaning: 'ความหมาย',
   t_deployable: 'พร้อมเบิกออก', t_pending: 'รอดำเนินการ', t_undeployable: 'ใช้งานไม่ได้', t_archived: 'เก็บถาวร',
   f_asset: 'ทรัพย์สิน', f_accessory: 'อุปกรณ์เสริม', f_component: 'ชิ้นส่วน', f_consumable: 'วัสดุสิ้นเปลือง', f_license: 'ไลเซนส์',

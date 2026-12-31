@@ -9,17 +9,18 @@ import { suppliersBasicView } from './shared/suppliers';
 import { type OwnerKey } from './shared/supabase';
 import { type Ctx, rpc, opt, nm, segTabs, refsOf, refName, ownerNote, type Ref2, type Model } from './ctx';
 
-let sub = 'models';
+let sub = 'inventories';
+export const openRefSub = (k: string) => { sub = k; };
 const KINDS: { key: string; label: T2 }[] = [
-  { key: 'models', label: 'models' }, { key: 'category', label: 'categories' }, { key: 'manufacturer', label: 'manufacturers' },
-  { key: 'status', label: 'statuses' }, { key: 'supplier', label: 'suppliers' }, { key: 'sites', label: 'sites' }, { key: 'units', label: 'units' }, { key: 'tags', label: 'tagsFields' },
+  { key: 'inventories', label: 'inventories' }, { key: 'models', label: 'models' }, { key: 'category', label: 'categories' }, { key: 'manufacturer', label: 'manufacturers' },
+  { key: 'status', label: 'statuses' }, { key: 'supplier', label: 'suppliers' }, { key: 'sites', label: 'sites' }, { key: 'units', label: 'units' }, { key: 'tags', label: 'assetTag' },
 ];
 
 export function refdataView(c: Ctx) {
   const canEdit = c.may('refdata.edit');
   const tabs = segTabs(KINDS.map((k) => ({ key: k.key, label: t2(k.label) })), sub, (k) => { sub = k; c.rerender(); });
   const part = sub === 'models' ? modelsPart(c, canEdit) : sub === 'sites' ? sitesPart(c, canEdit) : sub === 'units' ? unitsPart(c, canEdit)
-    : sub === 'tags' ? card(t2('tagsFields'), h('p', { class: 'sm', style: 'padding:0 14px 12px' }, t2('tagsHelp'))) : refPart(c, sub, canEdit);
+    : sub === 'inventories' && c.parts ? c.parts.inventories() : sub === 'tags' && c.parts ? c.parts.assetTag() : refPart(c, sub, canEdit);
   return [h('div', { class: 'segwrap' }, tabs), part];
 }
 

@@ -11,7 +11,7 @@ import { navGroups } from './shared/nav';
 import { icon } from './shared/icons';
 import { tx, type TKey } from './text';
 import { scanQr } from './shared/qrscan';
-import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, type TagDesign } from './tags';
+import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, setTagOrg, type TagDesign } from './tags';
 import { t2, t2s } from './text2';
 import { type Ctx, type Meta } from './ctx';
 import { openAssetDetail, checkoutForm, deployable, isOut, statusPillFor } from './detail';
@@ -21,7 +21,7 @@ import { licensesView } from './licenses';
 import { maintView } from './maint';
 import { kitsView } from './kits';
 import { peopleView } from './people';
-import { refdataView } from './refdata';
+import { refdataView, openRefSub } from './refdata';
 
 // ---------- types ----------
 type GField = { key: string; label: string; label_th?: string; kind: 'text' | 'number' | 'date' | 'choice' | 'person'; options?: string[] };
@@ -100,7 +100,7 @@ async function start() {
   await requireSession(root);
   try { me = await whoami(); } catch (e) { notice(root, tx('title'), errText(e)); return; }
   if (!me.employee) { notice(root, tx('title'), t('notLinked'), h('button', { class: 'go', onclick: signOut }, t('signOut'))); return; }
-  await loadAll();
+  await Promise.all([loadAll(), sb.rpc('org_profile').then(({ data }) => setTagOrg((data as { name?: string } | null)?.name))]);
   if (!groups.some((g) => g.my_role)) tab = may('groups.edit') ? 'register' : 'mine';
   // Search opens an asset with #open=<id>
   const oid = /^#open=([0-9a-f-]{36})$/.exec(location.hash)?.[1];
@@ -149,6 +149,7 @@ function ctx(): Ctx {
   return {
     me, groups, people, sites, units, meta, may,
     refresh, reloadMeta: loadMeta, rerender: render,
+    parts: { inventories: inventoriesPart, assetTag: assetTagPart },
     extras: (a: Asset) => {
       const mgr = groups.find((x) => x.id === a.group_id)?.my_role === 'manager';
       const pic = photoBlock(a.photo_path ?? null, aname(a), mgr && a.status !== 'retired' ? {
@@ -187,7 +188,7 @@ function render() {
   const tabs = TABS.filter((k) => (k === 'team' ? may('groups.edit') : k === 'mine' ? true : k === 'settings' ? isManager() || may('settings')
     : k === 'register' ? Boolean(g) || may('groups.edit') : k === 'counts' ? Boolean(g) && countsOn() : k === 'handovers' ? Boolean(g)
     : k === 'people' ? may('people.view') || may('inventory.view') || anyMgr
-    : k === 'kits' ? anyGroup || may('kits.edit') : k === 'refdata' ? anyGroup || may('refdata.edit') : anyGroup));
+    : k === 'kits' ? anyGroup || may('kits.edit') : k === 'refdata' ? anyGroup || may('refdata.edit') || may('groups.edit') : anyGroup));
   const goTab = (k: Tab) => { tab = k; history.replaceState(null, '', '#' + k); render(); };
   if (!tabs.includes(tab)) tab = tabs[0];
   const acts: Node[] = [];
@@ -195,7 +196,6 @@ function render() {
   const groupTab = tab === 'register' || tab === 'handovers' || tab === 'counts' || tab === 'settings';
 
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
-  if (tab === 'team' && may('groups.edit')) acts.push(h('button', { class: 'btn', onclick: () => editGroup() }, '+ ' + tx('newGroup')));
   const pending = toMe.length;
   const view = shell({
     root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
@@ -257,7 +257,7 @@ async function fillDashboard(box: HTMLElement) {
 function registerView() {
   const g0 = grp();
   if (!g0) return card(tx('register'), h('div', { class: 'empty' }, h('p', null, may('groups.edit') ? tx('noGroups') : tx('noGroupsAsk')),
-    may('groups.edit') ? h('button', { class: 'btn p', onclick: () => { tab = 'team'; history.replaceState(null, '', '#team'); render(); editGroup(); } }, '+ ' + tx('newGroup')) : null));
+    may('groups.edit') ? h('button', { class: 'btn p', onclick: () => { openRefSub('inventories'); tab = 'refdata'; history.replaceState(null, '', '#refdata'); render(); editGroup(); } }, '+ ' + t2('newInv')) : null));
   const g = g0;
   const q = filt.q.toLowerCase();
   const list = assets.filter((a) =>
@@ -696,14 +696,28 @@ async function fillTeam(box: HTMLElement) {
       h('form', { class: 'row', onsubmit: async (e: Event) => { e.preventDefault(); if (!who.value) return;
         await rpc('admin_set_group_member', { p_group: g.id, p_employee: who.value, p_role: role.value }); toast(tx('saved')); await loadAll(); render(); } },
         who, role, h('button', { type: 'submit', class: 'btn sm p' }, tx('addPerson'))),
-    ] as Node[], { acts: [h('button', { class: 'btn sm', onclick: () => editGroup(g) }, tx('fields'))] });
+    ] as Node[]);
   }));
 }
 
+/** Add an inventory or change its code, name and status (Reference data > Inventories). Extra fields stay as they are. */
 function editGroup(g?: Group) {
   const code = h('input', { value: g?.code ?? '', required: true, pattern: '[A-Za-z0-9]{2,10}', autocapitalize: 'characters' });
   const name = h('input', { value: g?.name ?? '', required: true }), name_th = h('input', { value: g?.name_th ?? '' });
   const active = h('select', null, opt('true', tx('active'), g?.active !== false), opt('false', tx('retired'), g?.active === false));
+  const { close } = sheet(g ? `${t2('edit')} · ${g.code}` : t2('newInv'), [
+    h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th)),
+    h('div', { class: 'mut sm' }, t2('invHelp')),
+  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+    try {
+      await rpc('admin_save_asset_group', { p: { id: g?.id ?? '', code: code.value, name: name.value, name_th: name_th.value, active: active.value === 'true', fields: g?.fields ?? [] } });
+    } catch { return; }
+    close(); toast(tx('saved')); await loadAll(); render();
+  });
+}
+
+/** Extra fields of one inventory, under Reference data > Asset tag. */
+function fieldsCard(g: Group) {
   const rows = h('div');
   const addRow = (f?: GField) => {
     const label = h('input', { value: f?.label ?? '', placeholder: tx('fieldLabel') }), labelTh = h('input', { value: f?.label_th ?? '', placeholder: tx('fieldLabelTh') });
@@ -714,22 +728,54 @@ function editGroup(g?: Group) {
       if (!label.value.trim()) return null;
       const key = f?.key ?? (label.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1').slice(0, 30) || 'f_' + Math.random().toString(36).slice(2, 7));
       return { key, label: label.value.trim(), label_th: labelTh.value.trim() || undefined, kind: kind.value as GField['kind'],
-        options: kind.value === 'choice' ? options.value.split(',').map((s) => s.trim()).filter(Boolean) : undefined };
+        options: kind.value === 'choice' ? options.value.split(',').map((x) => x.trim()).filter(Boolean) : undefined };
     };
     rows.appendChild(r);
   };
-  (g?.fields ?? []).forEach(addRow);
-  const { close } = sheet(g ? `${g.code} · ${tx('fields')}` : tx('newGroup'), [
-    h('div', { class: 'fg' }, field(tx('groupCode'), code), field(tx('status'), active), field(tx('name'), name), field(tx('nameTh'), name_th)),
-    h('div', { class: 'mut sm' }, tx('typesInSettings')),
-    h('div', { class: 'dsec' }, tx('fields')), rows,
-    h('button', { type: 'button', class: 'btn sm', onclick: () => addRow() }, '+ ' + tx('addField')),
-  ], [h('button', { type: 'submit', class: 'btn p' }, tx('save'))], async () => {
+  (g.fields ?? []).forEach(addRow);
+  return card(`${gname(g)} · ${tx('fields')}`, h('form', { onsubmit: async (e: Event) => {
+    e.preventDefault();
     const fields = [...rows.children].map((r) => (r as HTMLElement & { read: () => GField | null }).read()).filter(Boolean);
-    await rpc('admin_save_asset_group', { p: { id: g?.id ?? '', code: code.value, name: name.value, name_th: name_th.value, active: active.value === 'true',
-      fields } });
-    close(); toast(tx('saved')); await loadAll(); render();
+    try { await rpc('admin_save_asset_group', { p: { id: g.id, code: g.code, name: g.name, name_th: g.name_th ?? '', active: g.active, fields } }); } catch { return; }
+    toast(tx('saved')); await refresh();
+  } }, h('div', { class: 'mut sm' }, t2('fieldsHelp')), rows,
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => addRow() }, '+ ' + tx('addField')),
+      h('button', { type: 'submit', class: 'btn p' }, tx('save')))));
+}
+
+/** Reference data > Inventories: every inventory, with New inventory for people who may set them up. */
+function inventoriesPart(): Node {
+  const box = h('div', null, h('div', { class: 'empty' }, h('span', { class: 'spin sm' })));
+  void sb.from('asset_groups').select('*').order('code').then(({ data }) => {
+    const all = (data ?? []) as Group[];
+    const canEdit = may('groups.edit');
+    mount(box, h('div', { class: 'banner info' }, t2('invHelp')),
+      card(`${t2('inventories')} (${all.length})`, all.length ? h('ul', { class: 'list' }, all.map((g) => h('li', { class: canEdit ? 'r' : '', onclick: () => canEdit && editGroup(g) },
+        h('span', { class: 'ref' }, g.code), h('span', { class: 'grow' }, gname(g)), g.active ? null : h('span', { class: 'pill' }, tx('retired')))))
+        : h('div', { class: 'empty' }, tx('nothing')),
+      { flush: true, acts: canEdit ? [h('button', { class: 'btn sm p', onclick: () => editGroup() }, '+ ' + t2('newInv'))] : [] }));
   });
+  return box;
+}
+
+let tagGid = '';
+/** Reference data > Asset tag: per inventory its numbering and types and its extra fields, then the sticker design shared by all. */
+function assetTagPart(): Node {
+  const box = h('div', null, h('div', { class: 'empty' }, h('span', { class: 'spin sm' })));
+  void sb.from('asset_groups').select('*').order('code').then(({ data }) => {
+    const all = ((data ?? []) as Group[]).filter((g) => g.active);
+    const mine = all.filter((g) => may('groups.edit') || groups.find((x) => x.id === g.id)?.my_role === 'manager');
+    if (!mine.some((g) => g.id === tagGid)) tagGid = (grp() && mine.some((g) => g.id === grp()!.id) ? grp()!.id : mine[0]?.id) ?? '';
+    const g = mine.find((x) => x.id === tagGid);
+    const isMgr = Boolean(g && groups.find((x) => x.id === g.id)?.my_role === 'manager');
+    const pick = h('select', { onchange: (e: Event) => { tagGid = (e.target as HTMLSelectElement).value; render(); } }, mine.map((x) => opt(x.id, `${x.code} · ${gname(x)}`, x.id === tagGid)));
+    mount(box,
+      mine.length ? h('div', { class: 'filters' }, h('label', { class: 'sm mut' }, t2('pickInv')), pick) : h('div', { class: 'banner info' }, t2('noInv')),
+      g && isMgr ? groupSettings(g) : null,
+      g && may('groups.edit') ? fieldsCard(g) : null,
+      may('settings') ? labelSettings() : null);
+  });
+  return box;
 }
 
 // ---------- settings ----------
@@ -737,8 +783,7 @@ function settingsView() {
   const g = grp();
   const out: Node[] = [];
   if (may('settings')) out.push(generalSettings());
-  if (g && isManager()) out.push(groupSettings(g));
-  if (may('settings')) out.push(handoverSettings(), labelSettings(), classSettings());
+  if (may('settings')) out.push(handoverSettings(), classSettings());
   out.push(ownersCard());
   return out;
 }

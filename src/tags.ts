@@ -11,10 +11,12 @@ export const TAG_DEF: Required<TagDesign> = {
   logo: true, logo_img: '', org: true, org_text: '', qr: true,
   band: true, band_text: '', band_color: '#000000', acc_band: false, acc_text: 'ACC', acc_color: '#000000',
 };
-const ORG_NAME = 'U INFO'; // the company name in eGRC's organisation profile, in capitals
+let ORG_NAME = 'COMPANY NAME'; // replaced by the company name in Admin > Organization > Profile, in capitals
+export const setTagOrg = (name: string | null | undefined) => { if (name && name.trim()) ORG_NAME = name.trim().toUpperCase(); };
 const LOGO_OK = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const COL_OK = /^#[0-9a-fA-F]{6}$/;
-const STD_LOGO = '<g transform="translate(29.3 26.5) scale(.1315)"><path fill="none" stroke="#000" stroke-width="92" stroke-linecap="round" d="M120 286V510A145 145 0 0 0 410 510V235A147.5 147.5 0 0 1 705 235V708A147.5 147.5 0 0 0 1000 708V430A145 145 0 0 1 1290 430V669"/></g><text x="122" y="181" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="30" textLength="189" lengthAdjust="spacingAndGlyphs">UINFO.WORK</text>';
+// sample logo until the company uploads its own: a circle with the word Logo (user 12-31)
+const STD_LOGO = '<circle cx="122" cy="110" r="84" fill="none" stroke="#000" stroke-width="8"/><text x="122" y="126" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="46">Logo</text>';
 
 export function tagDesign(o?: TagDesign | null): Required<TagDesign> {
   const d = { ...TAG_DEF, ...(o ?? {}) } as Required<TagDesign>;
