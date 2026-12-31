@@ -13,7 +13,7 @@ import { tx, type TKey } from './text';
 import { scanQr } from './shared/qrscan';
 import { tagSvg, svgEl, tagDesign, shrinkLogo, TAG_DEF, setTagOrg, type TagDesign } from './tags';
 import { t2, t2s } from './text2';
-import { type Ctx, type Meta } from './ctx';
+import { type Ctx, type Meta, segTabs } from './ctx';
 import { openAssetDetail, checkoutForm, deployable, isOut, statusPillFor } from './detail';
 import { dashView } from './dash';
 import { itemsView } from './items';
@@ -185,7 +185,7 @@ function render() {
   const g = grp();
   // Inventory is there once Assets is on, for people who may set up groups, even before the first group exists (user 12-31)
   const anyGroup = groups.length > 0, anyMgr = groups.some((x) => x.my_role === 'manager');
-  const tabs = TABS.filter((k) => (k === 'team' ? may('groups.edit') : k === 'mine' ? true : k === 'settings' ? isManager() || may('settings')
+  const tabs = TABS.filter((k) => (k === 'team' ? false : k === 'mine' ? true : k === 'settings' ? isManager() || may('settings') || may('groups.edit')
     : k === 'register' ? Boolean(g) || may('groups.edit') : k === 'counts' ? Boolean(g) && countsOn() : k === 'handovers' ? Boolean(g)
     : k === 'people' ? may('people.view') || may('inventory.view') || anyMgr
     : k === 'kits' ? anyGroup || may('kits.edit') : k === 'refdata' ? anyGroup || may('refdata.edit') || may('groups.edit') : anyGroup));
@@ -196,11 +196,10 @@ function render() {
   const groupTab = tab === 'register' || tab === 'handovers' || tab === 'counts' || tab === 'settings';
 
   if (tab === 'counts' && isManager()) acts.push(h('button', { class: 'btn p', onclick: () => newCount() }, '+ ' + tx('newCount')));
-  const pending = toMe.length;
-  const view = shell({
-    root, active: tab === 'dashboard' ? 'dash' : tab === 'mine' ? 'work' : 'assets',
-    brand: tx('title'), groups: navGroups(me, '../', { dash: { href: undefined, onclick: () => goTab(tabs.includes('dashboard') ? 'dashboard' : 'mine') },
-      work: { href: undefined, onclick: () => goTab('mine'), count: pending || undefined } }),
+    const view = shell({
+    // the menu starts with this app's own Dashboard; assets handed to you open from its banner (user 01-01: no separate Dashboard / My work entries)
+    root, active: 'assets',
+    brand: tx('title'), groups: navGroups(me, '../'),
     title: tabLabel(tab), crumb: tx('title') + (g && groupTab ? ' · ' + gname(g) : ''),
     user: me.employee?.email ?? '', acts, onLang: render, tab,
     tabs: tabs.filter((k) => !SIDE.includes(k)).map((k) => ({ key: k, label: tabLabel(k), icon: TAB_ICON[k], onclick: () => goTab(k) })),
@@ -804,9 +803,17 @@ function assetTagPart(): Node {
 }
 
 // ---------- settings ----------
+let setSub: 'general' | 'permission' = 'general';
 function settingsView() {
+  // Settings: General and, for people who set up inventories, Permission (who looks after each inventory; was the Teams menu)
+  const general = isManager() || may('settings');
+  if (!general) setSub = 'permission';
+  if (!may('groups.edit')) setSub = 'general';
+  const tabsEl = may('groups.edit') && general ? h('div', { class: 'segwrap' }, segTabs([{ key: 'general', label: t2('general') }, { key: 'permission', label: t2('permission') }],
+    setSub, (k) => { setSub = k as 'general' | 'permission'; render(); })) : null;
+  if (setSub === 'permission') return [tabsEl, teamView()];
   const g = grp();
-  const out: Node[] = [];
+  const out: Node[] = tabsEl ? [tabsEl] : [];
   if (may('settings')) out.push(generalSettings());
   if (may('settings')) out.push(handoverSettings(), classSettings());
   out.push(ownersCard());
