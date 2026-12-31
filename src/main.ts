@@ -702,7 +702,8 @@ async function fillTeam(box: HTMLElement) {
 
 /** Add an inventory or change its code, name and status (Reference data > Inventories). Extra fields stay as they are. */
 function editGroup(g?: Group) {
-  const code = h('input', { value: g?.code ?? '', required: true, pattern: '[A-Za-z0-9]{2,10}', autocapitalize: 'characters' });
+  // the code is part of every asset number, so it is set once when the inventory is added
+  const code = h('input', { value: g?.code ?? '', required: true, pattern: '[A-Za-z0-9]{2,8}', autocapitalize: 'characters', disabled: g ? true : undefined });
   const name = h('input', { value: g?.name ?? '', required: true }), name_th = h('input', { value: g?.name_th ?? '' });
   const active = h('select', null, opt('true', tx('active'), g?.active !== false), opt('false', tx('retired'), g?.active === false));
   const { close } = sheet(g ? `${t2('edit')} · ${g.code}` : t2('newInv'), [
